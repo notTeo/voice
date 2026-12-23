@@ -1,5 +1,7 @@
 # Voice
 
+**English** | [Ελληνικά](README.el.md)
+
 Greek and English, mixed the way Greeks actually talk. It reads text out loud and writes down what you say, on your own Mac, for free.
 
 - **It talks.** Give it "Το meeting άλλαξε, στείλε μου το report" and it reads it without falling apart.
