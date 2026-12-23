@@ -8,6 +8,9 @@ cache/
 unknown_words.txt
 recordings/
 
+# Password and key of the phone mode
+phone/
+
 # Audio: only the voice itself is kept
 *.wav
 *.mp3

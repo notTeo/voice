@@ -5,6 +5,7 @@ POST /transcribe  audio in the "file" field, optional "model" (large or turbo)  
 """
 import asyncio
 import os
+import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -13,16 +14,18 @@ from pathlib import Path
 from typing import Literal
 
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
+import phone
 import stt
 import tts
 
 HERE = Path(__file__).resolve().parent
-HOST, PORT = "127.0.0.1", 8123  # No password, so keep it reachable from this Mac only.
+HOST, PORT = "127.0.0.1", 8123  # Only this Mac. Other devices come in through phone.py, with a password.
+PHONE = "--phone" in sys.argv[1:]
 MAX_UPLOAD = 200 * 1024 * 1024
 IDLE = 5 * 60  # Seconds without use before a model leaves the memory.
 
@@ -59,8 +62,17 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Voice API", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def ask_for_password(request: Request, call_next):
+    if phone.allowed(request.client.host if request.client else "", request.headers.get("authorization")):
+        return await call_next(request)
+    return Response("Password needed", 401, {"WWW-Authenticate": 'Basic realm="Voice", charset="UTF-8"'})
+
+
 # Stops websites from reaching the server through a made-up address.
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"] + ([phone.name()] if PHONE else []))
 
 
 class SpeakRequest(BaseModel):
@@ -144,5 +156,20 @@ async def transcribe(file: UploadFile = File(), model: Literal["large", "turbo"]
         os.unlink(path)
 
 
+async def serve_both():
+    """The usual address for this Mac, and a second one for the phone. Both share the same models."""
+    host = phone.name()
+    cert, key = phone.certificate(host)
+    print(f"\nOn your phone, on the same Wi-Fi:  https://{host}:{phone.PORT}\n"
+          f"Username: voice\nPassword: {phone.password()}\n", flush=True)
+    await asyncio.gather(
+        uvicorn.Server(uvicorn.Config(app, host=HOST, port=PORT)).serve(),
+        uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=phone.PORT, lifespan="off", proxy_headers=False,
+                                      ssl_certfile=cert, ssl_keyfile=key)).serve())
+
+
 if __name__ == "__main__":
-    uvicorn.run(app, host=HOST, port=PORT)
+    if PHONE:
+        asyncio.run(serve_both())
+    else:
+        uvicorn.run(app, host=HOST, port=PORT)

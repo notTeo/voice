@@ -6,4 +6,4 @@ if [ ! -x env/bin/python ]; then
   echo "Not installed yet. Follow the Install steps in README.md first."
   exit 1
 fi
-exec env/bin/python app/server.py
+exec env/bin/python app/server.py "$@"

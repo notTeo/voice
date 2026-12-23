@@ -53,6 +53,14 @@ The models, about 5 GB, download the first time you use them.
 
 Double-click `start.command` and wait for `Ready`. Then open http://127.0.0.1:8123 to try it.
 
+## Use it from your phone
+
+Double-click `start-phone.command` instead. It shows an address, a username and a password: open the address on a phone that is on the same Wi-Fi.
+
+The phone warns you the first time that it does not know the page. That is because your own Mac made the certificate. Phones only give the microphone to `https` pages, so it has to be there.
+
+The password is kept in `phone/password.txt`. Delete the file to get a new one. Use it at home, not on a public Wi-Fi.
+
 ## Use it from a project
 
 ```bash
@@ -96,7 +104,7 @@ env/bin/python -m unittest discover tests
 - Greek phone numbers are read digit by digit, in small groups. In web addresses "@" is "παπάκι" and "." is "τελεία", "www" is skipped, and only the site is read from a long link.
 - Fractions like 1/2, foreign phone numbers and IP addresses still come out wrong. Write those as words.
 - The live writing is on the test page. A pause of 0.65 seconds ends a part, and you can keep talking while it is written (`PAUSE` in `app/page.html`). When the recording is over, the large model hears all of it once more and corrects the text. The API answers when the whole text is ready.
-- There is no password, and it only answers this Mac. Do not open it to the internet as it is.
+- `start.command` has no password and only answers this Mac. `start-phone.command` also answers your Wi-Fi, with a password. Do not open either to the internet.
 
 ## Number ten
 
