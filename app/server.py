@@ -36,6 +36,8 @@ async def on_worker(fn, *args):
 async def lifespan(app):
     print("Loading the voice...", flush=True)
     await on_worker(tts.load)
+    print("Loading the transcription...", flush=True)
+    await on_worker(stt.load)
     print(f"Ready: http://{HOST}:{PORT}", flush=True)
     yield
 
@@ -54,15 +56,27 @@ def page():
     return FileResponse(HERE / "page.html")
 
 
-@app.post("/speak")
-async def speak(request: SpeakRequest):
-    started = time.time()
+def prepare(text):
     try:
-        sentences, unknown = tts.prepare(request.text)
+        sentences, unknown = tts.prepare(text)
     except tts.WordsError as error:
         raise HTTPException(500, str(error)) from error
     if not sentences:
         raise HTTPException(422, "text is empty")
+    return sentences, unknown
+
+
+@app.post("/sentences")
+def sentences(request: SpeakRequest):
+    """The text cut into sentences, so a page can ask for them one by one and start playing early."""
+    ready, unknown = prepare(request.text)
+    return {"sentences": [{"text": s, "gap": tts.gap_after(s)} for s in ready], "unknown_words": unknown}
+
+
+@app.post("/speak")
+async def speak(request: SpeakRequest):
+    started = time.time()
+    sentences, unknown = prepare(request.text)
     from_cache = not request.again and tts.is_cached(sentences, request.high_quality)
     audio = await on_worker(tts.speak, sentences, request.high_quality, request.again)
     return Response(audio, media_type="audio/wav", headers={

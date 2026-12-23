@@ -104,11 +104,16 @@ def speak(sentences, high_quality=False, again=False):
     parts = []
     for sentence in sentences:
         audio, rate = make(sentence, high_quality, again)
-        pause = PAUSE if re.search(r'[.!?;…]["»)]*$', sentence) else SHORT_PAUSE
-        parts += [level(trim(audio, rate), rate), np.zeros(int(rate * max(pause - 2 * MARGIN, 0)), np.float32)]
+        parts += [level(trim(audio, rate), rate), np.zeros(int(rate * gap_after(sentence)), np.float32)]
     buffer = io.BytesIO()
     sf.write(buffer, np.concatenate(parts[:-1]), rate, format="WAV", subtype="PCM_16")
     return buffer.getvalue()
+
+
+def gap_after(sentence):
+    """Seconds of silence to add after a sentence, on top of the margins already around it."""
+    pause = PAUSE if re.search(r'[.!?;…]["»)]*$', sentence) else SHORT_PAUSE
+    return max(pause - 2 * MARGIN, 0)
 
 
 def make(sentence, high_quality, again=False):

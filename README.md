@@ -1,49 +1,32 @@
 # Voice
 
-A man who doesn't exist, living on my Mac, speaking Greek.
+How on earth does Claude understand me so well, when I talk half in English (very average) and half in Greek (my mother tongue)? And how do I make the same thing myself, for free?
 
-You send him text and he says it. You send him audio and he writes down what you said. No paid API. The speaking is done by an open model called VoxCPM2, the listening by Whisper. What this repo adds is his voice, a list that stops him tripping over English words, a fix for the way he asks questions, and a server so other projects can use him.
+So, somehow, more than three hours went by, and this is what I've managed.
 
-## How this happened
+At first I tried to train my own. Halfway through I found out that something like it already existed. So I took that model and played with it, round and round, and that's pretty much how it went.
 
-I wanted this story to start with "so, one evening". It was 11:24 on a Wednesday morning.
+## What it does
 
-**I liked a voice.** Claude's, speaking Greek and English. So I asked if I could have one like it: mine, on my laptop, good, and without paying. I was told that's not how it works. I asked again in Greek. It's not how it works in Greek either.
+It runs on my Mac, with no paid API.
 
-**So I'd train my own.** For that you need hours of someone talking, and I asked where I could find fifty of them for free. The answer was STOMA: about 23 hours of studio Greek, made for exactly this. Claude built me a training notebook, found three traps in the training tool and fixed them all. Beautiful work. Remember it, because it never trained anything.
+- **It talks.** I give it text, and a man who doesn't exist reads it out. I described him, listened to eleven tries, and kept number ten.
+- **It listens.** I talk, and it writes while I'm talking, Greek and English mixed.
 
-**Kaggle.** I ran the cells one by one and got a wall of red. Claude had given me the download links without checking them. All 404. The recordings were on Hugging Face, and so was a newer model that somebody had already trained on them. My whole plan was available as a download. I closed Kaggle.
+## What the round and round was
 
-**He speaks.** Actually, first he crashed, because my PyTorch was too new. One downgrade later, a voice said something in Greek about a meeting and a deadline. I compared normal quality, high quality, and one where "deadline" was spelled "ντέντλαϊν". The spelling won. The most advanced technology in this repo is a list of English words written wrong on purpose.
+- English words sounded wrong in the middle of Greek, so now they're spelled in Greek letters. "Deadline" is "ντέντλαϊν". That's the whole trick.
+- He couldn't ask a question. "Έφαγες;" sounded like he was informing me that I ate. It's better now. Not perfect.
+- He was too quiet, then too rushed between sentences. Fixed.
+- I named the folder "Τools" with a Greek T and broke everything.
 
-**He was a woman.** Good voice, wrong butler. There were three men I could copy, so I ran the script, saw nothing for twelve seconds, decided it was dead and killed it. It was working. I ran it again, picked the best of the three, and wasn't crazy about him.
+## To be honest
 
-**The butler.** Turns out you can describe a voice and the model invents one. I ordered a Jarvis type, but human, with some colour, not posh, not too much bass. Then I made him younger. Eleven strangers introduced themselves and I hired number 10. I asked for him a bit louder and declared the project finished.
-
-**The project was not finished.** He couldn't ask a question. "Έφαγες;" means "did you eat?" and he said it like a police report.
-
-1. The Greek question mark looks like a semicolon, so maybe he was reading it as a pause. We swapped it. One question out of three improved.
-2. So the code started measuring his pitch and, if he still sounded flat, bending the end of the sentence upwards by force. Two questions became almost okay. Two became awful. One of those was "πού θα πάμε;", which in Greek isn't supposed to go up at the end. We had built a machine that made him worse, automatically.
-3. Then nine more files, three recipes. The winner was the one where nobody touched him.
-
-The machine still exists. It's only allowed near yes/no questions, and only when he gets them wrong.
-
-**I asked about stealing.** Could we just clone a nice ElevenLabs voice? No. Those belong to people.
-
-**The folder.** I moved everything to a new folder and broke it. Then we found out I had named the folder "Τools" with a Greek T. It looks perfect. You cannot type it.
-
-**The end.** Two and a half hours after I liked a voice, it was on GitHub. Then I read this README and had to ask what we had actually made.
-
-## The honest part
-
-- **I didn't train a model.** The hard parts are other people's work.
-- **Claude wrote the code, and most of this page.** I ran it, listened, complained, and chose.
-- **He's slow.** Ten seconds of speech takes almost half a minute to make. Fine for messages, useless for a conversation.
-- **Yes/no questions are still his weak spot.** Sometimes he gets it, sometimes you can hear the machine.
-- **Two things I haven't properly tested:** full English sentences, and how well he understands me when I talk.
-- **He's not as good as the voice that started all this.** He's free, though, and he works for me.
-
-'''
+- I didn't train anything. The talking is [VoxCPM2](https://github.com/OpenBMB/VoxCPM) and the listening is [Whisper](https://github.com/openai/whisper).
+- Claude wrote the code. I ran it, listened, complained and decided.
+- He's slow: ten seconds of speech takes almost half a minute to make.
+- I've only tested the listening on his voice, not on mine. It got 1 word wrong out of 58, and 5 when I added noise.
+- It's not as good as Claude. But it's free, and it's mine.
 
 ## Start
 
@@ -85,6 +68,9 @@ Changes to `words.json` and `terms.txt` work straight away. Everything else need
 
 - New sentences take about 3 times longer than their length. Repeated ones are instant.
 - Write numbers as words.
+- On the test page he starts talking when the first sentence is ready, so there can be gaps while he makes the next one.
+- When you record, grey text is a quick draft from the small model. The large model replaces it when you pause.
+- It uses about 15 GB of memory, because the voice and both transcription models stay loaded.
 - `PAUSE` and `LOUDNESS` are at the top of `app/tts.py`. Changing them does not make sentences again.
 - There is no password. Do not open it to the internet as it is.
 
@@ -98,7 +84,7 @@ python3.11 -m venv env
 env/bin/pip install -r requirements.txt
 ```
 
-The models (about 8 GB) download the first time they are used.
+The models (about 10 GB) download the first time they are used.
 
 ## Thanks to
 
