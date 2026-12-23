@@ -2,39 +2,64 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>My voice</title>
+<title>The Greek Open TTS API</title>
 <link rel="icon" href="data:,">
 <style>
-:root{color-scheme:light dark}
-body{font:16px/1.5 system-ui;max-width:640px;margin:40px auto;padding:0 20px}
-textarea{width:100%;box-sizing:border-box;font:inherit;padding:12px;border-radius:10px;border:1px solid #8886}
-button{font:inherit;font-weight:600;padding:10px 18px;border-radius:10px;border:0;background:#6d4aff;color:#fff;cursor:pointer}
-button.quiet{background:#8883;color:inherit}
-button:disabled{opacity:.5}
-select{font:inherit;padding:6px 10px;border-radius:10px}
-audio{width:100%;margin-top:12px}
-h2{margin-top:36px}
+/* Black and white only. Lobster comes with the project and the rest is on every Mac, so nothing is fetched from the internet. */
+@font-face{font-family:Lobster;src:url(/lobster.ttf)}
+:root{color-scheme:light dark;--ink:#000;--paper:#fff}
+@media (prefers-color-scheme:dark){:root{--ink:#fff;--paper:#000}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{font:19px/1.5 Baskerville,Palatino,Georgia,serif;max-width:680px;margin:0 auto;padding:48px 20px 80px;color:var(--ink);background:var(--paper)}
+h1{font:400 clamp(38px,9vw,64px)/1.15 Lobster,"Snell Roundhand",Baskerville,serif;margin:0 0 8px}
+h1 span{white-space:nowrap}
+h2{font-size:28px;line-height:1.2;margin:48px 0 16px;padding-top:16px;border-top:3px double}
+textarea,button,select,.button{font:inherit;color:inherit;background:var(--paper);border:1px solid var(--ink);border-radius:3px}
+textarea{display:block;width:100%;min-height:132px;padding:12px;resize:none;field-sizing:content}
+button,.button{position:relative;display:inline-block;text-decoration:none;padding:7px 18px;font-weight:600;cursor:pointer}
+button,button.quiet:hover,.button:hover{background:var(--ink);color:var(--paper)}
+button.quiet,button:hover{background:var(--paper);color:var(--ink)}
+button:disabled,.button:has(:disabled){background:var(--paper);color:var(--ink);cursor:default}
+button:disabled,.button:has(:disabled),select:disabled{border-style:dashed;opacity:1}
+select{appearance:none;padding:6px 36px 6px 12px;background:linear-gradient(45deg,#0000 50%,var(--ink) 50%) right 18px center/6px 6px no-repeat,
+  linear-gradient(-45deg,#0000 50%,var(--ink) 50%) right 12px center/6px 6px no-repeat,var(--paper)}
+:focus-visible,.button:focus-within{outline:2px solid var(--ink);outline-offset:3px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:16px 0}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input[type=checkbox]{appearance:none;width:16px;height:16px;margin:0 6px 0 0;border:1px solid var(--ink);border-radius:2px;vertical-align:-2px}
+input[type=checkbox]:checked{background:var(--ink);box-shadow:inset 0 0 0 3px var(--paper)}
+input[type=range]{appearance:none;flex:1;min-width:80px;height:20px;margin:0;background:linear-gradient(var(--ink),var(--ink)) center/100% 1px no-repeat}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:8px;height:20px;border-radius:2px;background:var(--ink)}
+input[type=range]::-moz-range-thumb{width:8px;height:20px;border:0;border-radius:2px;background:var(--ink)}
 output{display:block;margin-top:12px;white-space:pre-wrap}
-#written{font-size:18px;min-height:3em}
-#written .draft{opacity:.45}
+#written{font-size:23px;min-height:3em}
+#written .draft{font-style:italic}
 </style>
-<h1>My voice</h1>
+<h1>The Greek Open <span>TTS API</span></h1>
+<p>Greek and English, mixed the way Greeks actually talk.</p>
 
 <h2>Text to speech</h2>
-<textarea id="text" rows="4">Το meeting πήγε καλά, αλλά το deadline είναι την Παρασκευή.</textarea>
-<p>
+<textarea id="text" aria-label="Text to read" rows="4">Το meeting πήγε καλά, αλλά το deadline είναι την Παρασκευή.</textarea>
+<p class="row">
   <button id="speak">Speak</button>
   <button id="again" class="quiet">Say it again</button>
   <label><input type="checkbox" id="ten"> Voice 10, much slower</label>
 </p>
 <output id="status"></output>
-<audio id="player" controls hidden></audio>
+<div id="replay" class="row" hidden>
+  <button id="play" class="quiet">Play</button>
+  <input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="Position in the recording">
+  <span id="clock"></span>
+  <a id="save" class="button" download="voice.wav">Save</a>
+</div>
+<audio id="player"></audio>
 
 <h2>Speech to text</h2>
-<p>
+<p class="row">
   <button id="record">Record</button>
   <button id="copy" class="quiet">Copy</button>
-  or <input type="file" id="file" accept="audio/*,video/*">
+  <label class="button">Choose a file<input type="file" id="file" accept="audio/*,video/*"></label>
 </p>
 <p><label>Show the text <select id="mode">
   <option value="words">word by word</option>
@@ -67,7 +92,7 @@ async function speak(again) {
     if (speaking == run) speaking = null
     $('speak').textContent = 'Speak'; $('again').disabled = false; $('status').textContent = message
   }
-  $('speak').textContent = 'Stop'; $('again').disabled = true; $('player').hidden = true
+  $('speak').textContent = 'Stop'; $('again').disabled = true; $('player').pause(); $('replay').hidden = true
   $('status').textContent = 'Making the first sentence. It takes longer if he was asleep.'
   try {
     const plan = await (await ask('/sentences', {text})).json()
@@ -87,7 +112,7 @@ async function speak(again) {
     const whole = await (await ask('/speak', {text, voice})).blob()
     if (run.stopped) return
     URL.revokeObjectURL($('player').src)
-    $('player').src = URL.createObjectURL(whole); $('player').hidden = false
+    $('player').src = $('save').href = URL.createObjectURL(whole); $('replay').hidden = false
     setTimeout(() => { if (!run.stopped) { sound.close(); done(unknown(plan)) } }, Math.max(next - sound.currentTime, 0) * 1000)
   } catch (error) { if (!run.stopped) { sound.close(); done(error.message) } }
 }
@@ -95,8 +120,19 @@ const unknown = plan => plan.unknown_words.length ? 'Not in words.json: ' + plan
 $('speak').onclick = () => speak(false)
 $('again').onclick = () => speak(true)
 
+const player = $('player'), minutes = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+const drawPlayer = () => {
+  const length = player.duration || 0
+  $('play').textContent = player.paused ? 'Play' : 'Pause'
+  $('seek').max = length || 1; $('seek').value = player.currentTime
+  $('clock').textContent = `${minutes(player.currentTime)} / ${minutes(length)}`
+}
+for (const event of ['loadedmetadata', 'timeupdate', 'play', 'pause', 'ended']) player.addEventListener(event, drawPlayer)
+$('play').onclick = () => player.paused ? player.play() : player.pause()
+$('seek').oninput = () => { player.currentTime = $('seek').value }
+
 // --- Speech to text ---
-// Word by word: each sentence is written as soon as it ends. While you talk, a fast model writes grey drafts first.
+// Word by word: each sentence is written as soon as it ends. While you talk, a fast model writes drafts in italics first.
 // In the end the whole recording is heard once more, because the model makes fewer mistakes when it knows the context.
 // All at once: no drafts. Each part is written whole at every pause, while it keeps listening.
 
@@ -257,7 +293,7 @@ $('record').onclick = async () => {
     $('record').textContent = 'Stop'
     $('heard').textContent = 'You can talk. The first words take a little longer.'
     const mine = live
-    ask('/listen', {drafts: words}).then(() => { if (live == mine) $('heard').textContent = words ? 'Listening. Grey text is a draft.' : 'Listening. The text comes when you pause.' })
+    ask('/listen', {drafts: words}).then(() => { if (live == mine) $('heard').textContent = words ? 'Listening. Text in italics is a draft.' : 'Listening. The text comes when you pause.' })
       .catch(error => { $('heard').textContent = error.message })
   } catch (error) { $('heard').textContent = 'Microphone problem: ' + error.message; $('file').disabled = $('mode').disabled = false }
   $('record').disabled = false

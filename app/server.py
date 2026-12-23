@@ -78,6 +78,11 @@ def page():
     return FileResponse(HERE / "page.html")
 
 
+@app.get("/lobster.ttf", include_in_schema=False)
+def font():
+    return FileResponse(HERE / "lobster.ttf", media_type="font/ttf")
+
+
 def prepare(text):
     try:
         sentences, unknown = tts.prepare(text)

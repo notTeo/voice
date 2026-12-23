@@ -70,7 +70,7 @@ curl http://127.0.0.1:8123/transcribe -F file=@recording.m4a
 
 | Change this | To get this |
 |---|---|
-| `words.json` | How to say an English word, in Greek letters. Only for the ones he gets wrong by himself |
+| `words.json` | How to say an English word, in Greek letters. About 160 so far, for the ones he gets wrong by himself |
 | `terms.txt` | Names and terms the transcription should recognise |
 | `FAST_VOICE` in `app/tts.py` | Another man or woman. `tools/try_voices.py` plays all ten |
 | `GREEK_SPEED`, `ENGLISH_SPEED`, `PAUSE`, `LOUDNESS` in `app/tts.py` | How he talks |
@@ -80,11 +80,19 @@ The first two work straight away. The rest need a restart.
 
 English words he could not spell by himself are collected in `unknown_words.txt`.
 
+He reads something wrong? Add the sentence to `tests/test_text.py`, fix it, and check that nothing else broke:
+
+```bash
+env/bin/python -m unittest discover tests
+```
+
 ## Good to know
 
 - Measured on a MacBook Pro M5: 20 seconds of speech in 4.3 seconds, with 0.6 GB of memory. Repeated sentences are instant.
 - Listening takes about 5 GB of memory while you use it, or about 3 GB on "all at once". Those are estimates from the size of the models.
-- Write numbers as words.
+- In Greek text, prices, times, percentages, dates and abbreviations are read the way a Greek says them: "στις 15:30" is "στις τρεις και μισή", "12,50€" is "δώδεκα ευρώ και πενήντα λεπτά". The rules are in `app/greek.py`.
+- Greek phone numbers are read digit by digit, in small groups. In web addresses "@" is "παπάκι" and "." is "τελεία", "www" is skipped, and only the site is read from a long link.
+- Fractions like 1/2, foreign phone numbers and IP addresses still come out wrong. Write those as words.
 - The live writing is on the test page. A pause of 0.65 seconds ends a part, and you can keep talking while it is written (`PAUSE` in `app/page.html`). When the recording is over, the large model hears all of it once more and corrects the text. The API answers when the whole text is ready.
 - There is no password, and it only answers this Mac. Do not open it to the internet as it is.
 
@@ -105,8 +113,9 @@ He lives in `voice.wav`. Don't like him? `tools/new_voice.py` invents someone el
 - [VoxCPM2](https://github.com/OpenBMB/VoxCPM), which is number ten
 - [Praat](https://www.praat.org), through [Parselmouth](https://github.com/YannickJadoul/Parselmouth), which lifts the questions
 - [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict), which knows how English words sound
+- [Lobster](https://github.com/impallari/The-Lobster-Font), the font of the title
 - [STOMA](https://github.com/aangelakis/STOMA), the Greek recordings that got me here, even though none of them are in the final voice
 
 ## Licence
 
-My code is [MIT](LICENSE). The parts it uses have their own: the Supertonic 3 model is OpenRAIL-M, which has rules on what you may use it for, Parselmouth is GPL-3, and the dictionary's licence is in `app/cmudict-LICENSE.txt`.
+My code is [MIT](LICENSE). The parts it uses have their own: the Supertonic 3 model is OpenRAIL-M, which has rules on what you may use it for, Parselmouth is GPL-3, the dictionary's licence is in `app/cmudict-LICENSE.txt`, and the Lobster font's (OFL) is in `app/lobster-LICENSE.txt`.

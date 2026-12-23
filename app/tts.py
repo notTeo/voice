@@ -11,6 +11,7 @@ import numpy as np
 import soundfile as sf
 
 import english
+import greek
 import pitch
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -76,7 +77,11 @@ def prepare(text):
     except json.JSONDecodeError as error:
         raise WordsError(f"words.json has a typo near line {error.lineno}") from error
     sentences, unknown = [], set()
-    for sentence in split(text):
+    in_greek = GREEK.search(text)
+    for sentence in split(greek.expand(text) if in_greek else text):
+        # English sentences keep their numbers. One with only a number or a link follows the rest of the text.
+        if GREEK.search(sentence) or in_greek and not ENGLISH_WORD.search(greek.LINK.sub("", sentence)):
+            sentence = greek.say(sentence)
         sentence, missing = respell(sentence, words)
         sentences.append(sentence)
         unknown |= missing
@@ -109,10 +114,10 @@ def respell(sentence, words):
 
     def swap(match):
         word = match[0].lower().replace("’", "'")
-        greek = words.get(word) or english.in_greek(match[0])
-        if not greek:
+        spelled = words.get(word) or english.in_greek(match[0])
+        if not spelled:
             missing.add(word)
-        return greek or match[0]
+        return spelled or match[0]
 
     out, end = "", 0
     for phrase in ENGLISH_PHRASE.finditer(sentence):

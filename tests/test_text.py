@@ -1,0 +1,169 @@
+"""Checks how text is written before he reads it. Found a mistake? Add your sentence here.
+
+env/bin/python -m unittest discover tests
+"""
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "app"))
+import tts  # noqa: E402
+
+WORDS = json.loads((ROOT / "words.json").read_text(encoding="utf-8"))
+
+
+def read(text):
+    """The sentences he is given, without touching unknown_words.txt."""
+    with mock.patch.object(tts, "UNKNOWN", mock.MagicMock(**{"exists.return_value": False})):
+        return tts.prepare(text)[0]
+
+
+class Text(unittest.TestCase):
+    def check(self, cases):
+        for text, *expected in cases:
+            with self.subTest(text):
+                self.assertEqual(read(text), expected)
+
+    def test_mr_and_mrs(self):
+        self.check([
+            ("Μίλα στον κ. Παπαδόπουλο αύριο.", "Μίλα στον κύριο Παπαδόπουλο αύριο."),
+            ("Ο κ. Νίκος ήρθε.", "Ο κύριος Νίκος ήρθε."),
+            ("Το γραφείο του κ. Νίκου.", "Το γραφείο του κυρίου Νίκου."),
+            ("Η κ. Μαρία και η κα Ελένη.", "Η κυρία Μαρία και η κυρία Ελένη."),
+            ("Το τηλέφωνο της κ. Μαρίας.", "Το τηλέφωνο της κυρίας Μαρίας."),
+            ("Καλημέρα κ. Παπαδόπουλε!", "Καλημέρα κύριε Παπαδόπουλε!"),
+            ("Αγαπητή κ. Παπαδοπούλου,", "Αγαπητή κυρία Παπαδοπούλου,"),
+            ("Οι κ.κ. Νίκος και Γιώργος.", "Οι κύριοι Νίκος και Γιώργος."),
+        ])
+
+    def test_abbreviations(self):
+        self.check([
+            ("Φρούτα, π.χ. μήλα.", "Φρούτα, για παράδειγμα μήλα."),
+            ("Π.χ. αύριο.", "Για παράδειγμα αύριο."),
+            ("Μήλα, αχλάδια κ.λπ. από τη λαϊκή.", "Μήλα, αχλάδια και λοιπά από τη λαϊκή."),
+            ("Μήλα κλπ.", "Μήλα και λοιπά."),
+            ("Αύριο, δηλ. Τρίτη.", "Αύριο, δηλαδή Τρίτη."),
+            ("Το 300 π.Χ. έγινε.", "Το 300 προ Χριστού έγινε."),
+        ])
+
+    def test_abbreviation_can_end_a_sentence(self):
+        self.check([("Πήρα μήλα κ.λπ. Μετά έφυγα.", "Πήρα μήλα και λοιπά.", "Μετά έφυγα.")])
+
+    def test_time(self):
+        self.check([
+            ("Στις 15:30.", "Στις τρεις και μισή."),
+            ("Στις 16:00.", "Στις τέσσερις."),
+            ("Στη 13:15.", "Στη μία και τέταρτο."),
+            ("Στις 9:45.", "Στις δέκα παρά τέταρτο."),
+            ("Στις 12:40.", "Στη μία παρά είκοσι."),
+            ("Στις 00:05.", "Στις δώδεκα και πέντε."),
+            ("Ανοιχτά 09:00-17:00.", "Ανοιχτά εννέα έως πέντε."),
+            ("Στις 8:00 π.μ. φεύγω.", "Στις οκτώ προ μεσημβρίας φεύγω."),
+        ])
+
+    def test_what_is_not_a_time_stays(self):
+        self.check([("Το σκορ είναι 3:1.", "Το σκορ είναι 3:1."), ("Στις 27:80 όχι.", "Στις 27:80 όχι.")])
+
+    def test_euros(self):
+        self.check([
+            ("Κάνει 25€.", "Κάνει είκοσι πέντε ευρώ."),
+            ("Κάνει €3.", "Κάνει τρία ευρώ."),
+            ("Κάνει 12,50€.", "Κάνει δώδεκα ευρώ και πενήντα λεπτά."),
+            ("Κάνει 12.5 ευρώ.", "Κάνει δώδεκα ευρώ και πενήντα λεπτά."),
+            ("Κάνει 0,80€.", "Κάνει ογδόντα λεπτά."),
+            ("Κάνει 1,01€.", "Κάνει ένα ευρώ και ένα λεπτό."),
+            ("Κάνει 1.250 €.", "Κάνει χίλια διακόσια πενήντα ευρώ."),
+            ("Κάνει 204.000€.", "Κάνει διακόσιες τέσσερις χιλιάδες ευρώ."),
+            ("Κάνει 1.000.000€.", "Κάνει ένα εκατομμύριο ευρώ."),
+            ("Κάνει 113€.", "Κάνει εκατόν δεκατρία ευρώ."),
+            ("Κάνει 14.000€.", "Κάνει δεκατέσσερις χιλιάδες ευρώ."),
+            ("Κάνει 10-15€.", "Κάνει δέκα έως δεκαπέντε ευρώ."),
+        ])
+
+    def test_percent(self):
+        self.check([
+            ("Έκπτωση 20%.", "Έκπτωση είκοσι τοις εκατό."),
+            ("Έκπτωση 2,5 %.", "Έκπτωση δύο κόμμα πέντε τοις εκατό."),
+            ("Έκπτωση 2,05%.", "Έκπτωση δύο κόμμα μηδέν πέντε τοις εκατό."),
+            ("Από 100% στο -5%.", "Από εκατό τοις εκατό στο μείον πέντε τοις εκατό."),
+        ])
+
+    def test_dates(self):
+        self.check([
+            ("Στις 23/12/2026.", "Στις είκοσι τρεις Δεκεμβρίου δύο χιλιάδες είκοσι έξι."),
+            ("Στις 4-5-26.", "Στις τέσσερις Μαΐου δύο χιλιάδες είκοσι έξι."),
+            ("Στις 25/3 έχουμε αργία.", "Στις είκοσι πέντε Μαρτίου έχουμε αργία."),
+            ("Στις 25 Μαρτίου 1821.", "Στις είκοσι πέντε Μαρτίου χίλια οκτακόσια είκοσι ένα."),
+            ("Στις 1/5 κλείνουμε.", "Στην πρώτη Μαΐου κλείνουμε."),
+            ("Την 1 Μαΐου.", "Την πρώτη Μαΐου."),
+        ])
+
+    def test_what_is_not_a_date_stays(self):
+        self.check([("Ανοιχτά 24/7.", "Ανοιχτά 24/7."), ("Στις 45/13/2026.", "Στις 45/13/2026.")])
+
+    def test_phones(self):
+        athens = "δύο ένα μηδέν, ένα δύο τρία, τέσσερα πέντε, έξι επτά"
+        mobile = "έξι εννέα επτά, ένα δύο τρία, τέσσερα πέντε, έξι επτά"
+        self.check([
+            ("Τηλ. 210 1234567.", f"Τηλέφωνο {athens}."),
+            ("Πάρε (210) 123-4567 τώρα.", f"Πάρε {athens} τώρα."),
+            ("Πάρε 6971234567.", f"Πάρε {mobile}."),
+            ("Πάρε 697 123 4567.", f"Πάρε {mobile}."),
+            ("Πάρε +30 697 1234567.", f"Πάρε συν τριάντα, {mobile}."),
+            ("Πάρε 00306971234567.", f"Πάρε μηδέν μηδέν τριάντα, {mobile}."),
+        ])
+
+    def test_what_is_not_a_phone_stays(self):
+        self.check([(text, text) for text in (
+            "Τα έτη 2004 2005 2006 ήταν καλά.", "Βάλε 20 30 40 50 60 εκεί.", "Από 2004-2005 ως τώρα.",
+            "Κωδικός 210123456789.", "Πάρε το 112.")])
+
+    def test_links(self):
+        self.check([
+            ("Γράψε στο info@test.gr.", "Γράψε στο ίνφο παπάκι τεστ τελεία τζι αρ."),
+            ("Δες www.skroutz.gr, αξίζει.", "Δες σκρουτζ τελεία τζι αρ, αξίζει."),
+            ("Το ξέρεις το test.com;", "Το ξέρεις το τεστ τελεία κομ?"),
+            ("Δες https://test.gr/online-booking/ τώρα.",
+             "Δες τεστ τελεία τζι αρ κάθετος ονλάιν παύλα μπούκινγκ τώρα."),
+            ("Γράψε στο test_87@gmail.com.", "Γράψε στο τεστ κάτω παύλα 87 παπάκι τζιμέιλ τελεία κομ."),
+        ])
+
+    def test_long_link_is_only_its_site(self):
+        self.check([("Δες https://test.gr/a?id=12&x=%20b τώρα.", "Δες τεστ τελεία τζι αρ τώρα.")])
+
+    def test_link_alone_follows_the_rest_of_the_text(self):
+        self.check([("Γράψε μου εδώ:\ninfo@test.gr", "Γράψε μου εδώ:", "ίνφο παπάκι τεστ τελεία τζι αρ")])
+
+    def test_english_sentences_keep_their_links(self):
+        self.check([("Έλα αύριο. Write to info@test.gr today.", "Έλα αύριο.", "Write to info@test.gr today.")])
+
+    def test_english_sentences_keep_their_numbers(self):
+        self.check([("Έλα αύριο. It costs 25€ at 15:30.", "Έλα αύριο.", "It costs 25€ at 15:30.")])
+
+    def test_sentence_with_only_numbers(self):
+        self.check([("Πόσο κάνει; 25€.", "Πόσο κάνει?", "είκοσι πέντε ευρώ.")])
+
+
+class Words(unittest.TestCase):
+    def test_file_is_usable(self):
+        for word, greek in WORDS.items():
+            with self.subTest(word):
+                self.assertEqual(word, word.lower())
+                self.assertRegex(greek, r"^[\u0370-\u03ff ]+$")
+
+    def test_common_words_are_known(self):
+        for word in ("TikTok", "Skroutz", "Revolut", "Wolt", "influencer", "vpn", "JSON", "Airbnb"):
+            with self.subTest(word):
+                self.assertEqual(tts.respell(f"Το {word} εδώ", WORDS)[1], set())
+
+    def test_said_as_greeks_say_them(self):
+        for word, greek in (("lead", "λιντ"), ("PIN", "πιν"), ("RAM", "ραμ"), ("service", "σέρβις"), ("bonus", "μπόνους")):
+            with self.subTest(word):
+                self.assertEqual(tts.respell(f"Το {word} εδώ", WORDS)[0], f"Το {greek} εδώ")
+
+
+if __name__ == "__main__":
+    unittest.main()
