@@ -15,8 +15,10 @@ HERE = Path(__file__).resolve().parent
 VOICE, WORDS, UNKNOWN, CACHE = HERE / "voice.wav", HERE / "words.json", HERE / "unknown_words.txt", HERE / "cache"
 
 LOUDNESS = -15.0  # Speech level in dB. -13 is louder, -18 is quieter.
-PAUSE = 0.25      # Seconds of silence between sentences.
+PAUSE = 1.0       # Seconds of silence after a sentence.
+SHORT_PAUSE = 0.3 # The same, where a long sentence was cut at a comma.
 MAX_SENTENCE = 220
+MARGIN = 0.06     # Seconds kept around each sentence, so soft sounds are not cut.
 
 GREEK = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]")
 ENGLISH_WORD = re.compile(r"[A-Za-z]+(?:['’-][A-Za-z]+)*")
@@ -87,30 +89,50 @@ def respell(sentence, words):
 
 # --- Making the audio ---
 
-def cached(sentences, high_quality):
-    path = cache_path(sentences, high_quality)
-    return path.read_bytes() if path.exists() else None
+def is_cached(sentences, high_quality):
+    return all(cache_path(sentence, high_quality).exists() for sentence in sentences)
 
 
-def cache_path(sentences, high_quality):
+def cache_path(sentence, high_quality):
     voice = hashlib.sha256(VOICE.read_bytes()).hexdigest()
-    key = json.dumps([voice, high_quality, LOUDNESS, PAUSE, sentences])
+    key = json.dumps([voice, high_quality, sentence])
     return CACHE / f"{hashlib.sha256(key.encode()).hexdigest()}.wav"
 
 
 def speak(sentences, high_quality=False):
-    """Makes one WAV from all the sentences and remembers it."""
-    rate, parts = model.tts_model.sample_rate, []
+    """One WAV with all the sentences. Each sentence is made once, then reused."""
+    parts = []
     for sentence in sentences:
-        parts += [level(say(sentence, 25 if high_quality else 10), rate), np.zeros(int(rate * PAUSE), np.float32)]
+        audio, rate = make(sentence, high_quality)
+        pause = PAUSE if re.search(r'[.!?;…]["»)]*$', sentence) else SHORT_PAUSE
+        parts += [level(trim(audio, rate), rate), np.zeros(int(rate * max(pause - 2 * MARGIN, 0)), np.float32)]
     buffer = io.BytesIO()
     sf.write(buffer, np.concatenate(parts[:-1]), rate, format="WAV", subtype="PCM_16")
-    CACHE.mkdir(exist_ok=True)
-    path = cache_path(sentences, high_quality)
-    unfinished = path.with_name(f"{path.stem}.{time.time_ns()}.part")
-    unfinished.write_bytes(buffer.getvalue())
-    unfinished.replace(path)
     return buffer.getvalue()
+
+
+def make(sentence, high_quality):
+    path = cache_path(sentence, high_quality)
+    if not path.exists():
+        CACHE.mkdir(exist_ok=True)
+        unfinished = path.with_name(f"{path.stem}.{time.time_ns()}.part")
+        audio = say(sentence, 25 if high_quality else 10)
+        sf.write(unfinished, audio, model.tts_model.sample_rate, format="WAV", subtype="FLOAT")
+        unfinished.replace(path)
+    return sf.read(path, dtype="float32")
+
+
+def trim(audio, rate):
+    """Cuts the silence the model leaves around a sentence, which is different every time."""
+    frame = rate // 100
+    if len(audio) < frame:
+        return audio
+    loud = np.sqrt((audio[:len(audio) // frame * frame].reshape(-1, frame) ** 2).mean(1))
+    heard = np.flatnonzero(loud > loud.max() * 0.01)
+    if not len(heard) or loud.max() < 1e-4:
+        return audio
+    margin = round(MARGIN * 100)
+    return audio[max(heard[0] - margin, 0) * frame:(heard[-1] + 1 + margin) * frame]
 
 
 def say(sentence, steps):

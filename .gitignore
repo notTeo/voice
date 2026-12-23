@@ -1,7 +1,28 @@
+# Python
 env/
+__pycache__/
+*.pyc
+
+# Made by the server
 cache/
+unknown_words.txt
+
+# Audio: only the voice itself is kept
+*.wav
+*.mp3
+*.m4a
+*.webm
+!/voice.wav
+
+# Voice experiments and old files
 voices/
 _to_delete/
-__pycache__/
+
+# Secrets
+.env
+.env.*
+
+# Mac and editors
 .DS_Store
-unknown_words.txt
+.vscode/
+.idea/

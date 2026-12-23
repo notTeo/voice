@@ -61,10 +61,8 @@ async def speak(request: SpeakRequest):
         raise HTTPException(500, str(error)) from error
     if not sentences:
         raise HTTPException(422, "text is empty")
-    audio = tts.cached(sentences, request.high_quality)
-    from_cache = audio is not None
-    if not from_cache:
-        audio = await on_worker(tts.speak, sentences, request.high_quality)
+    from_cache = tts.is_cached(sentences, request.high_quality)
+    audio = await on_worker(tts.speak, sentences, request.high_quality)
     return Response(audio, media_type="audio/wav", headers={
         "X-Cached": str(from_cache).lower(),
         "X-Seconds": f"{time.time() - started:.1f}",

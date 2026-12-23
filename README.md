@@ -1,39 +1,49 @@
 # Voice
 
-A Greek voice that lives on my Mac. It talks, it listens, and nobody sends me a bill.
+A man who doesn't exist, living on my Mac, speaking Greek.
+
+You send him text and he says it. You send him audio and he writes down what you said. No paid API. The speaking is done by an open model called VoxCPM2, the listening by Whisper. What this repo adds is his voice, a list that stops him tripping over English words, a fix for the way he asks questions, and a server so other projects can use him.
 
 ## How this happened
 
-So, two days before Christmas, I was listening to Claude speak Greek and I thought: I want that. Not to use it. To have it. Mine, on my laptop, free, in all my projects.
+I wanted this story to start with "so, one evening". It was 11:24 on a Wednesday morning.
 
-The first answer I got was no. Not at that level, not for free. Fair enough. I decided I'd train my own.
+**I liked a voice.** Claude's, speaking Greek and English. So I asked if I could have one like it: mine, on my laptop, good, and without paying. I was told that's not how it works. I asked again in Greek. It's not how it works in Greek either.
 
-**Kaggle.** I found STOMA, about 23 hours of proper Greek studio recordings. Perfect. I got a notebook ready, opened Kaggle, picked a GPU, pressed run, and got a wall of red. The download links were dead. 404, all of them.
+**So I'd train my own.** For that you need hours of someone talking, and I asked where I could find fifty of them for free. The answer was STOMA: about 23 hours of studio Greek, made for exactly this. Claude built me a training notebook, found three traps in the training tool and fixed them all. Beautiful work. Remember it, because it never trained anything.
 
-While looking for where the files had gone, it turned out they were on Hugging Face the whole time. It also turned out someone had already trained a model called VoxCPM2 on them. So the thing I was about to spend days on already existed. I closed Kaggle. I have trained exactly nothing.
+**Kaggle.** I ran the cells one by one and got a wall of red. Claude had given me the download links without checking them. All 404. The recordings were on Hugging Face, and so was a newer model that somebody had already trained on them. My whole plan was available as a download. I closed Kaggle.
 
-**The first words.** I installed it on my Mac and it crashed, because my PyTorch was too new. Went back a few versions, and it spoke. Real Greek, on my laptop.
+**He speaks.** Actually, first he crashed, because my PyTorch was too new. One downgrade later, a voice said something in Greek about a meeting and a deadline. I compared normal quality, high quality, and one where "deadline" was spelled "ντέντλαϊν". The spelling won. The most advanced technology in this repo is a list of English words written wrong on purpose.
 
-The English words sounded off, though. The fix was almost stupid: write them in Greek. "Deadline" became "ντέντλαϊν" and suddenly it was fine. That's all `words.json` is.
+**He was a woman.** Good voice, wrong butler. There were three men I could copy, so I ran the script, saw nothing for twelve seconds, decided it was dead and killed it. It was working. I ran it again, picked the best of the three, and wasn't crazy about him.
 
-**The voice.** It was a woman. Nice voice, not what I wanted. I tried copying three men from the same recordings. One was okay. None of them drove me crazy.
+**The butler.** Turns out you can describe a voice and the model invents one. I ordered a Jarvis type, but human, with some colour, not posh, not too much bass. Then I made him younger. Eleven strangers introduced themselves and I hired number 10. I asked for him a bit louder and declared the project finished.
 
-Then I found out you can just describe a voice. So I asked for a butler, a Jarvis type, but human. Late twenties, some colour in it, not too deep, not too posh. Number 10 was the one. He isn't a real person. He's a sentence I typed.
+**The project was not finished.** He couldn't ask a question. "Έφαγες;" means "did you eat?" and he said it like a police report.
 
-**The questions.** He couldn't ask one. "Έφαγες;" came out like he was informing me that I had eaten.
+1. The Greek question mark looks like a semicolon, so maybe he was reading it as a pause. We swapped it. One question out of three improved.
+2. So the code started measuring his pitch and, if he still sounded flat, bending the end of the sentence upwards by force. Two questions became almost okay. Two became awful. One of those was "πού θα πάμε;", which in Greek isn't supposed to go up at the end. We had built a machine that made him worse, automatically.
+3. Then nine more files, three recipes. The winner was the one where nobody touched him.
 
-First suspect: the Greek question mark, which looks like a semicolon, so the model reads it as a pause. Fixing that helped a bit. Then the code started measuring the pitch and bending the ending upwards. That made the yes/no questions passable and completely ruined the "πού" ones, because in Greek those don't go up at the end. The best version turned out to be the one where we left him alone. So now the code only steps in for yes/no questions, and only when he gets them wrong.
+The machine still exists. It's only allowed near yes/no questions, and only when he gets them wrong.
 
-**And then** I moved the folder, everything broke, and it turned out I had named it "Τools" with a Greek T.
+**I asked about stealing.** Could we just clone a nice ElevenLabs voice? No. Those belong to people.
+
+**The folder.** I moved everything to a new folder and broke it. Then we found out I had named the folder "Τools" with a Greek T. It looks perfect. You cannot type it.
+
+**The end.** Two and a half hours after I liked a voice, it was on GitHub. Then I read this README and had to ask what we had actually made.
 
 ## The honest part
 
-- **I didn't train a model.** I put together other people's work and picked a voice.
-- **I didn't write this code by hand.** Claude wrote it. I ran it, listened, complained, and chose.
-- **It's slow.** Ten seconds of speech takes almost half a minute to make. Fine for messages, useless for a conversation.
-- **Yes/no questions are still the weak spot.** Sometimes he nails it, sometimes you can hear the fix.
-- **It's not as good as the voice that started all this.** It's good enough, and it's mine.
-- **I haven't properly tested the listening half yet.** It's there, but I can't tell you how well it understands me.
+- **I didn't train a model.** The hard parts are other people's work.
+- **Claude wrote the code, and most of this page.** I ran it, listened, complained, and chose.
+- **He's slow.** Ten seconds of speech takes almost half a minute to make. Fine for messages, useless for a conversation.
+- **Yes/no questions are still his weak spot.** Sometimes he gets it, sometimes you can hear the machine.
+- **Two things I haven't properly tested:** full English sentences, and how well he understands me when I talk.
+- **He's not as good as the voice that started all this.** He's free, though, and he works for me.
+
+'''
 
 ## Start
 
@@ -71,6 +81,7 @@ Changes to `words.json` and `terms.txt` work straight away. Everything else need
 
 - New sentences take about 3 times longer than their length. Repeated ones are instant.
 - Write numbers as words.
+- `PAUSE` and `LOUDNESS` are at the top of `tts.py`. Changing them does not make sentences again.
 - There is no password. Do not open it to the internet as it is.
 
 ## Install on another Mac (Apple Silicon, 24 GB memory recommended)
