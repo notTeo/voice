@@ -11,8 +11,8 @@ import soundfile as sf
 
 import pitch
 
-HERE = Path(__file__).resolve().parent
-VOICE, WORDS, UNKNOWN, CACHE = HERE / "voice.wav", HERE / "words.json", HERE / "unknown_words.txt", HERE / "cache"
+ROOT = Path(__file__).resolve().parent.parent
+VOICE, WORDS, UNKNOWN, CACHE = ROOT / "voice.wav", ROOT / "words.json", ROOT / "unknown_words.txt", ROOT / "cache"
 
 LOUDNESS = -15.0  # Speech level in dB. -13 is louder, -18 is quieter.
 PAUSE = 0.75      # Seconds of silence after a sentence.
@@ -34,7 +34,7 @@ class WordsError(Exception):
 def load():
     global model
     if not VOICE.exists():
-        raise SystemExit("voice.wav is missing. Put a 6-10 second clip there, or run new_voice.py.")
+        raise SystemExit("voice.wav is missing. Put a 6-10 second clip there, or run tools/new_voice.py.")
     from voxcpm import VoxCPM
     model = VoxCPM.from_pretrained("openbmb/VoxCPM2", load_denoiser=False, optimize=False)
 

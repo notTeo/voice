@@ -1,7 +1,7 @@
 """Local voice API. Start it with start.command, then open http://127.0.0.1:8123
 
 POST /speak       {"text": "...", "high_quality": false, "again": false}  ->  WAV audio
-POST /transcribe  audio file in the "file" field          ->  {"text", "language", "segments"}
+POST /transcribe  audio in the "file" field, optional "model" (large or turbo)  ->  {"text", "language", "segments"}
 """
 import asyncio
 import os
@@ -10,9 +10,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 import uvicorn
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
@@ -72,7 +73,7 @@ async def speak(request: SpeakRequest):
 
 
 @app.post("/transcribe")
-async def transcribe(file: UploadFile = File()):
+async def transcribe(file: UploadFile = File(), model: Literal["large", "turbo"] = Form("large")):
     handle, path = tempfile.mkstemp(suffix=Path(file.filename or "").suffix[:8])
     try:
         size = 0
@@ -85,7 +86,7 @@ async def transcribe(file: UploadFile = File()):
         if not size:
             raise HTTPException(422, "file is empty")
         try:
-            return await on_worker(stt.transcribe, path)
+            return await on_worker(stt.transcribe, path, model)
         except RuntimeError as error:
             raise HTTPException(422, "could not read this audio file") from error
     finally:

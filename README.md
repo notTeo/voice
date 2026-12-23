@@ -58,22 +58,26 @@ curl http://127.0.0.1:8123/speak -H "Content-Type: application/json" \
 curl http://127.0.0.1:8123/transcribe -F file=@recording.m4a
 ```
 
+Transcribing uses the large Whisper model. Add `-F model=turbo` for the faster one.
+
 Add `"high_quality": true` to `/speak` for a slower, slightly cleaner result, or `"again": true` when a saved sentence came out badly.
 
 ## Files
 
-| File | What it is |
+| Yours to change | What it is |
 |---|---|
 | `voice.wav` | **The voice. Back it up: it cannot be made again.** |
 | `words.json` | How to say English words, in Greek letters |
-| `unknown_words.txt` | English words it met that are not in `words.json` |
 | `terms.txt` | Names and terms the transcription should recognise |
-| `cache/` | Sentences already made. Safe to delete |
-| `server.py` | The API |
-| `tts.py`, `pitch.py` | Speaking, and fixing the tone of questions |
-| `stt.py` | Transcribing |
-| `page.html` | The test page |
-| `new_voice.py` | Makes a new voice from a description |
+
+| The rest | What it is |
+|---|---|
+| `start.command` | Starts everything |
+| `app/` | The program: the API, speaking, questions, transcribing, the test page |
+| `tools/new_voice.py` | Makes a new voice from a description |
+| `tools/check_listening.py` | Scores both transcription models |
+| `cache/`, `recordings/`, `voices/` | Made by the program. Not on GitHub |
+| `unknown_words.txt` | English words it met that are not in `words.json` |
 
 Changes to `words.json` and `terms.txt` work straight away. Everything else needs a restart.
 
@@ -81,7 +85,7 @@ Changes to `words.json` and `terms.txt` work straight away. Everything else need
 
 - New sentences take about 3 times longer than their length. Repeated ones are instant.
 - Write numbers as words.
-- `PAUSE` and `LOUDNESS` are at the top of `tts.py`. Changing them does not make sentences again.
+- `PAUSE` and `LOUDNESS` are at the top of `app/tts.py`. Changing them does not make sentences again.
 - There is no password. Do not open it to the internet as it is.
 
 ## Install on another Mac (Apple Silicon, 24 GB memory recommended)
@@ -94,7 +98,7 @@ python3.11 -m venv env
 env/bin/pip install -r requirements.txt
 ```
 
-The models (about 6.6 GB) download the first time they are used.
+The models (about 8 GB) download the first time they are used.
 
 ## Thanks to
 

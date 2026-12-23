@@ -6,6 +6,7 @@ __pycache__/
 # Made by the server
 cache/
 unknown_words.txt
+recordings/
 
 # Audio: only the voice itself is kept
 *.wav

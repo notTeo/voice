@@ -1,14 +1,17 @@
-"""Speech to text: Whisper large-v3-turbo on Apple's MLX."""
+"""Speech to text: Whisper on Apple's MLX."""
 from pathlib import Path
 
-TERMS = Path(__file__).resolve().parent / "terms.txt"
-MODEL = "mlx-community/whisper-large-v3-turbo"
+TERMS = Path(__file__).resolve().parent.parent / "terms.txt"
+MODELS = {
+    "large": "mlx-community/whisper-large-v3-mlx",     # Slower, usually more accurate.
+    "turbo": "mlx-community/whisper-large-v3-turbo",  # Faster.
+}
 
 
-def transcribe(path):
+def transcribe(path, model="large"):
     import mlx_whisper
     terms = " ".join(TERMS.read_text(encoding="utf-8").split()) if TERMS.exists() else ""
-    result = mlx_whisper.transcribe(path, path_or_hf_repo=MODEL, initial_prompt=terms or None,
+    result = mlx_whisper.transcribe(path, path_or_hf_repo=MODELS[model], initial_prompt=terms or None,
                                     condition_on_previous_text=False)
     return {
         "text": result["text"].strip(),

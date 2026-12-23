@@ -1,15 +1,15 @@
 """Make a new voice from a description (English works best), then choose one.
 
-env/bin/python new_voice.py "A man in his late twenties, warm, dry wit"   makes 4 takes in voices/
-env/bin/python new_voice.py use 3                                         makes take 3 the voice
+env/bin/python tools/new_voice.py "A man in his late twenties, warm, dry wit"   makes 4 takes in voices/
+env/bin/python tools/new_voice.py use 3                                         makes take 3 the voice
 """
 import shutil
 import sys
 import time
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-VOICE, TAKES = HERE / "voice.wav", HERE / "voices"
+ROOT = Path(__file__).resolve().parent.parent
+VOICE, TAKES = ROOT / "voice.wav", ROOT / "voices"
 TEXT = "Καλημέρα! Το ραντεβού σου είναι αύριο το πρωί. Θέλεις να το αλλάξουμε?"
 
 

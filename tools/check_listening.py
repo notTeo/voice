@@ -1,15 +1,17 @@
-"""Has the voice read a text, then counts what Whisper gets wrong, clean and with noise.
+"""Has the voice read a text, then counts what both Whisper models get wrong, clean and with noise.
 
-Start the server first, then: env/bin/python check_listening.py
+Start the server first, then: env/bin/python tools/check_listening.py
 """
 import difflib
 import json
 import re
 import subprocess
+import time
 import unicodedata
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
+RECORDINGS = ROOT / "recordings"
 API = "http://127.0.0.1:8123"
 TEXT = ("Καλημέρα! Το meeting με τον supplier πήγε πολύ καλά, αλλά το deadline άλλαξε. Πότε μπορείς να μου στείλεις "
         "το report; Θέλω να το δω πριν το call, γιατί έχουμε ένα bug στο login και το team περιμένει update. Έφαγες; "
@@ -59,18 +61,25 @@ def mistakes(said, heard, spelling):
 
 
 def main():
-    spelling = {k: "".join(plain(v)) for k, v in json.loads((HERE / "words.json").read_text(encoding="utf-8")).items()}
-    clean, noisy = HERE / "test.wav", HERE / "noisy.wav"
+    spelling = {k: "".join(plain(v)) for k, v in json.loads((ROOT / "words.json").read_text(encoding="utf-8")).items()}
+    RECORDINGS.mkdir(exist_ok=True)
+    clean, noisy = RECORDINGS / "clean.wav", RECORDINGS / "noisy.wav"
     print("He is reading the text. The first time takes a minute or two...", flush=True)
     run("curl", "-sSf", f"{API}/speak", "-H", "Content-Type: application/json", "-o", str(clean),
         "-d", json.dumps({"text": TEXT}))
     run("ffmpeg", "-y", "-loglevel", "error", "-i", str(clean), "-filter_complex", NOISE, str(noisy))
-    for name, path in (("CLEAN", clean), ("NOISY", noisy)):
-        heard = json.loads(run("curl", "-sSf", f"{API}/transcribe", "-F", f"file=@{path}"))["text"]
-        wrong, total = mistakes(TEXT, heard, spelling)
-        print(f"\n{name}: {len(wrong)} mistakes in {total} words ({100 * len(wrong) / total:.0f}%)\n{heard}")
-        for line in wrong:
-            print("  ", line)
+    summary = []
+    for model in ("turbo", "large"):
+        for name, path in (("clean", clean), ("noisy", noisy)):
+            print(f"\n{model}, {name}: listening... (the first time also downloads the model)", flush=True)
+            started = time.time()
+            heard = json.loads(run("curl", "-sSf", f"{API}/transcribe", "-F", f"file=@{path}", "-F", f"model={model}"))["text"]
+            seconds = time.time() - started
+            wrong, total = mistakes(TEXT, heard, spelling)
+            print(heard)
+            print("   wrong:", ", ".join(wrong) or "nothing")
+            summary.append(f"{model:6} {name:6} {len(wrong):2} of {total} wrong ({100 * len(wrong) / total:.0f}%)  {seconds:.0f} sec")
+    print("\nRESULT\n" + "\n".join(summary))
 
 
 if __name__ == "__main__":
