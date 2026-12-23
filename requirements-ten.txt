@@ -1,0 +1,6 @@
+# Only for number ten, the big slow voice.
+-r requirements.txt
+voxcpm==2.0.3
+# Newer torch versions break voxcpm 2.0.3.
+torch==2.11.0
+torchaudio==2.11.0

@@ -64,9 +64,9 @@ def main():
     spelling = {k: "".join(plain(v)) for k, v in json.loads((ROOT / "words.json").read_text(encoding="utf-8")).items()}
     RECORDINGS.mkdir(exist_ok=True)
     clean, noisy = RECORDINGS / "clean.wav", RECORDINGS / "noisy.wav"
-    print("He is reading the text. The first time takes a minute or two...", flush=True)
+    print("He is reading the text...", flush=True)
     run("curl", "-sSf", f"{API}/speak", "-H", "Content-Type: application/json", "-o", str(clean),
-        "-d", json.dumps({"text": TEXT, "voice": "ten"}))
+        "-d", json.dumps({"text": TEXT}))
     run("ffmpeg", "-y", "-loglevel", "error", "-i", str(clean), "-filter_complex", NOISE, str(noisy))
     summary = []
     for model in ("turbo", "large"):

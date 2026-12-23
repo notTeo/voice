@@ -14,6 +14,7 @@ from typing import Literal
 
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
@@ -58,12 +59,18 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Voice API", lifespan=lifespan)
+# Stops websites from reaching the server through a made-up address.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
 
 class SpeakRequest(BaseModel):
     text: str = Field(min_length=1, max_length=5000)
     voice: Literal["fast", "ten"] = "fast"
     again: bool = False  # Ignore the saved audio and make a new take.
+
+
+class ListenRequest(BaseModel):
+    drafts: bool = True  # Also load the fast model that writes the live drafts.
 
 
 @app.get("/")
@@ -105,9 +112,9 @@ async def speak(request: SpeakRequest):
 
 
 @app.post("/listen")
-async def listen():
+async def listen(request: ListenRequest = ListenRequest()):
     """Loads the transcription ahead of time, when recording starts."""
-    await on_worker(stt.load, "turbo", "large")
+    await on_worker(stt.load, *(["turbo", "large"] if request.drafts else ["large"]))
     return {"ready": True}
 
 

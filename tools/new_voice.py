@@ -1,4 +1,6 @@
-"""Make a new voice from a description (English works best), then choose one.
+"""Make a new number ten from a description (English works best), then choose one.
+
+Needs requirements-ten.txt.
 
 env/bin/python tools/new_voice.py "A man in his late twenties, warm, dry wit"   makes 4 takes in voices/
 env/bin/python tools/new_voice.py use 3                                         makes take 3 the voice

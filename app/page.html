@@ -11,6 +11,7 @@ textarea{width:100%;box-sizing:border-box;font:inherit;padding:12px;border-radiu
 button{font:inherit;font-weight:600;padding:10px 18px;border-radius:10px;border:0;background:#6d4aff;color:#fff;cursor:pointer}
 button.quiet{background:#8883;color:inherit}
 button:disabled{opacity:.5}
+select{font:inherit;padding:6px 10px;border-radius:10px}
 audio{width:100%;margin-top:12px}
 h2{margin-top:36px}
 output{display:block;margin-top:12px;white-space:pre-wrap}
@@ -35,6 +36,10 @@ output{display:block;margin-top:12px;white-space:pre-wrap}
   <button id="copy" class="quiet">Copy</button>
   or <input type="file" id="file" accept="audio/*,video/*">
 </p>
+<p><label>Show the text <select id="mode">
+  <option value="words">word by word</option>
+  <option value="whole">all at once, when it is finished</option>
+</select></label></p>
 <output id="heard"></output>
 <output id="written"></output>
 
@@ -90,10 +95,61 @@ const unknown = plan => plan.unknown_words.length ? 'Not in words.json: ' + plan
 $('speak').onclick = () => speak(false)
 $('again').onclick = () => speak(true)
 
-// --- Speech to text: grey drafts from the fast model, final text from the large one ---
+// --- Speech to text ---
+// Word by word: each sentence is written as soon as it ends. While you talk, a fast model writes grey drafts first.
+// All at once: the large model gets the whole recording when it is over.
 
-const PAUSE = 0.65, LONGEST = 25, BEFORE = 0.4, DRAFT_EVERY = 1000
-let live = null
+const PAUSE = 0.65, LONGEST = 25, BEFORE = 0.4, DRAFT_EVERY = 1000, WORD_EVERY = 70
+let live = null, job = 0
+
+const wordByWord = () => $('mode').value == 'words'
+try { $('mode').value = localStorage.mode || 'words' } catch {}
+$('mode').onchange = () => { try { localStorage.mode = $('mode').value } catch {} }
+
+function newLine(draft) {
+  const line = document.createElement('span')
+  line.className = draft ? 'draft' : ''; line.words = []; line.shown = 0
+  $('written').append(line)
+  return line
+}
+
+/** Writes the text into its line. Words already on screen are corrected in place, new ones appear one by one. */
+function show(line, text, atOnce) {
+  clearInterval(line.timer)
+  line.words = text.split(/\s+/).filter(Boolean)
+  line.shown = atOnce ? line.words.length : Math.min(line.shown, line.words.length)
+  const draw = () => { line.textContent = line.words.slice(0, line.shown).join(' ') + ' ' }
+  draw()
+  return new Promise(resolve => {
+    line.timer = setInterval(() => {
+      if (line.shown >= line.words.length) { clearInterval(line.timer); resolve(); return }
+      line.shown++; draw()
+    }, WORD_EVERY)
+  })
+}
+
+/** Takes small pieces of sound and cuts them into sentences, where the talking stops. */
+function cutter(rate, started, ended) {
+  let before = [], sentence = null, floor = 0.01
+  const seconds = chunks => chunks.reduce((n, c) => n + c.length, 0) / rate
+  const finish = () => { const done = sentence; sentence = null; if (done) ended(done) }
+  return {finish, get sentence() { return sentence }, push(data) {
+    const loud = Math.sqrt(data.reduce((sum, x) => sum + x * x, 0) / data.length)
+    floor = loud < floor ? loud : floor + (loud - floor) * 0.002
+    const talking = loud > Math.max(0.006, floor * 3), length = data.length / rate
+    if (!sentence) {
+      before.push(data)
+      while (seconds(before) > BEFORE) before.shift()
+      if (!talking) return
+      sentence = {chunks: before, length: seconds(before), voiced: 0, quiet: 0}
+      before = []
+      started(sentence)
+    } else { sentence.chunks.push(data); sentence.length += length }
+    if (talking) { sentence.voiced += length; sentence.quiet = 0 } else sentence.quiet += length
+    if (sentence.quiet > PAUSE || sentence.length > LONGEST) finish()
+  }}
+}
+const TOO_SHORT = 0.25  // Seconds of voice. Less than this is a click or a cough.
 
 function wav(chunks, rate) {
   const size = chunks.reduce((n, c) => n + c.length, 0), view = new DataView(new ArrayBuffer(44 + size * 2))
@@ -112,7 +168,7 @@ async function transcribe(file, name, model) {
   return (await (await ask('/transcribe', form)).json()).text
 }
 
-async function startRecording() {
+async function startRecording(words) {
   // The Mac's own clean-up is off: it removes sound that comes from the speakers.
   const mic = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: true}})
   const sound = new AudioContext(), rate = sound.sampleRate
@@ -126,69 +182,95 @@ async function startRecording() {
   const tap = new AudioWorkletNode(sound, 'tap', {numberOfOutputs: 0})
   sound.createMediaStreamSource(mic).connect(tap)
 
-  let before = [], sentence = null, floor = 0.01, drafting = false
-  const seconds = chunks => chunks.length * 2048 / rate
-  const finish = async () => {
-    const ended = sentence
-    sentence = null
-    if (!ended) return
-    if (ended.voiced < 0.25) { ended.line.remove(); return }
+  const close = () => { mic.getTracks().forEach(t => t.stop()); tap.port.onmessage = null; sound.close() }
+  if (!words) {
+    const chunks = []
+    tap.port.onmessage = ({data}) => chunks.push(data)
+    return {async stop() {
+      close()
+      const mine = job
+      $('heard').textContent = 'Transcribing...'
+      try { const text = await transcribe(wav(chunks, rate), 'live.wav', 'large'); if (mine == job) finished(text) }
+      catch (error) { if (mine == job) $('heard').textContent = error.message }
+    }}
+  }
+
+  let drafting = false
+  const cut = cutter(rate, sentence => { sentence.line = newLine(true) }, async ({chunks, voiced, line}) => {
+    if (voiced < TOO_SHORT) { line.remove(); return }
     try {
-      const text = await transcribe(wav(ended.chunks, rate), 'live.wav', 'large')
-      if (text) { ended.line.textContent = text + ' '; ended.line.className = '' } else ended.line.remove()
+      const text = await transcribe(wav(chunks, rate), 'live.wav', 'large')
+      if (text) { line.className = ''; show(line, text) } else line.remove()
     } catch (error) { $('heard').textContent = error.message }
-  }
-  tap.port.onmessage = ({data}) => {
-    const loud = Math.sqrt(data.reduce((sum, x) => sum + x * x, 0) / data.length)
-    floor = loud < floor ? loud : floor + (loud - floor) * 0.002
-    const talking = loud > Math.max(0.006, floor * 3), length = data.length / rate
-    if (!sentence) {
-      before.push(data)
-      while (seconds(before) > BEFORE) before.shift()
-      if (!talking) return
-      const line = document.createElement('span')
-      line.className = 'draft'; $('written').append(line)
-      sentence = {chunks: before, voiced: 0, quiet: 0, line}
-      before = []
-    } else sentence.chunks.push(data)
-    if (talking) { sentence.voiced += length; sentence.quiet = 0 } else sentence.quiet += length
-    if (sentence.quiet > PAUSE || seconds(sentence.chunks) > LONGEST) finish()
-  }
+  })
+  tap.port.onmessage = ({data}) => cut.push(data)
   const drafts = setInterval(async () => {
-    const now = sentence
+    const now = cut.sentence
     if (drafting || !now || now.voiced < 0.4 || now.drafted == now.voiced) return
     drafting = true; now.drafted = now.voiced
     try {
       const text = await transcribe(wav(now.chunks, rate), 'live.wav', 'turbo')
-      if (now.line.className == 'draft') now.line.textContent = text + ' '
+      if (now.line.className == 'draft') show(now.line, text)
     } catch (error) { $('heard').textContent = error.message }
     drafting = false
   }, DRAFT_EVERY)
-  return {stop() { clearInterval(drafts); mic.getTracks().forEach(t => t.stop()); tap.port.onmessage = null; sound.close(); finish() }}
+  return {stop() { clearInterval(drafts); close(); cut.finish(); $('heard').textContent = '' }}
+}
+
+function finished(text) {
+  $('heard').textContent = text ? '' : 'Nothing heard.'
+  if (text) show(newLine(false), text, true)
+}
+
+/** Cuts a file into sentences and writes each one as soon as it is ready. */
+async function writeSentences(sound, mine) {
+  const rate = sound.sampleRate, size = Math.round(rate * 0.043), sentences = []
+  const all = new Float32Array(sound.length)
+  for (let c = 0; c < sound.numberOfChannels; c++) sound.getChannelData(c).forEach((x, i) => { all[i] += x / sound.numberOfChannels })
+  const cut = cutter(rate, () => {}, sentence => { if (sentence.voiced >= TOO_SHORT) sentences.push(sentence.chunks) })
+  for (let at = 0; at < all.length; at += size) cut.push(all.subarray(at, at + size))
+  cut.finish()
+  let showing = Promise.resolve(), count = 0
+  for (const chunks of sentences) {
+    $('heard').textContent = `Listening to sentence ${++count} of ${sentences.length}`
+    const text = await transcribe(wav(chunks, rate), 'part.wav', 'large')
+    if (mine != job) return
+    showing = showing.then(() => mine == job && text && show(newLine(false), text))
+  }
+  await showing
+  if (mine == job) $('heard').textContent = $('written').textContent.trim() ? '' : 'Nothing heard.'
 }
 
 $('record').onclick = async () => {
-  if (live) { live.stop(); live = null; $('record').textContent = 'Record'; $('heard').textContent = ''; return }
-  $('record').disabled = true; $('written').textContent = ''
+  if (live) { const mine = live; live = null; $('record').textContent = 'Record'; $('file').disabled = $('mode').disabled = false; mine.stop(); return }
+  const words = wordByWord()
+  job++; $('record').disabled = $('file').disabled = $('mode').disabled = true; $('written').textContent = ''
   try {
-    live = await startRecording()
-    $('record').textContent = 'Stop'; $('heard').textContent = 'You can talk. The first words take a little longer.'
+    live = await startRecording(words)
+    $('record').textContent = 'Stop'
+    $('heard').textContent = words ? 'You can talk. The first words take a little longer.' : 'You can talk. The text comes when you press Stop.'
     const mine = live
-    ask('/listen', {}).then(() => { if (live == mine) $('heard').textContent = 'Listening. Grey text is a draft.' })
+    ask('/listen', {drafts: words}).then(() => { if (live == mine && words) $('heard').textContent = 'Listening. Grey text is a draft.' })
       .catch(error => { $('heard').textContent = error.message })
-  } catch (error) { $('heard').textContent = 'Microphone problem: ' + error.message }
+  } catch (error) { $('heard').textContent = 'Microphone problem: ' + error.message; $('file').disabled = $('mode').disabled = false }
   $('record').disabled = false
 }
 $('file').onchange = async event => {
-  const file = event.target.files[0]
+  const file = event.target.files[0], mine = ++job
   if (!file) return
   $('written').textContent = ''; $('heard').textContent = 'Transcribing...'
-  try { $('written').textContent = await transcribe(file, file.name, 'large') || '(nothing heard)'; $('heard').textContent = '' }
-  catch (error) { $('heard').textContent = error.message }
   event.target.value = ''
+  try {
+    // Some videos can only be opened by the server. Those are written all at once.
+    const sound = wordByWord() && await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await file.arrayBuffer()).catch(() => null)
+    if (mine != job) return
+    if (sound) { await writeSentences(sound, mine); return }
+    const text = await transcribe(file, file.name, 'large')
+    if (mine == job) finished(text)
+  } catch (error) { if (mine == job) $('heard').textContent = error.message }
 }
 $('copy').onclick = async () => {
-  await navigator.clipboard.writeText($('written').textContent.trim())
+  await navigator.clipboard.writeText([...$('written').children].map(line => line.words.join(' ')).join(' ').trim())
   $('copy').textContent = 'Copied'; setTimeout(() => $('copy').textContent = 'Copy', 1200)
 }
 </script>

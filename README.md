@@ -1,38 +1,48 @@
 # Voice
 
+Greek and English, mixed the way Greeks actually talk. It reads text out loud and writes down what you say, on your own Mac, for free.
+
+- **It talks.** Give it "Το meeting άλλαξε, στείλε μου το report" and it reads it without falling apart.
+- **It listens.** You talk, it writes, word by word or all at once.
+- **It's an API**, so every project can use it. No account, no paid service, and your voice stays on your Mac.
+
+## How this happened
+
 How on earth does Claude understand me so well, when I talk half in English (very average) and half in Greek (my mother tongue)? And how do I make the same thing myself, for free?
 
-So, somehow, more than three hours went by, and this is what I've managed.
-
-At first I tried to train my own. Halfway through I found out that something like it already existed. So I took that model and played with it, round and round, and that's pretty much how it went.
-
-## What it does
-
-It runs on my Mac, with no paid API.
-
-- **It talks.** I give it text, and a man who doesn't exist reads it out. There are two of them: a fast one, and a slow one I made up myself. I described him, listened to eleven tries, and kept number ten. The fast one got the job.
-- **It listens.** I talk, and it writes while I'm talking, Greek and English mixed.
-
-## What the round and round was
+At first I tried to train my own. Halfway through I found out that something like it already existed. So I took that model and played with it, round and round, for hours. That's pretty much how it went:
 
 - English words sounded wrong in the middle of Greek, so now they're spelled in Greek letters. "Deadline" is "ντέντλαϊν". That's the whole trick. A pronunciation dictionary does it for about 125,000 words.
 - He couldn't ask a question. "Έφαγες;" sounded like he was informing me that I ate. So now the end of the question is lifted by force. Not perfect, but he asks.
-- Number ten needed 10 GB of memory and almost half a minute to say ten seconds. I asked why we can't just use a tiny fast one with the same rules on top. Turns out we can.
-- He was too quiet, then too rushed between sentences. Fixed.
+- I invented a man. I described him, listened to eleven tries, and kept number ten. He needed 10 GB of memory and almost half a minute to say ten seconds.
+- So I asked why we can't just use a tiny fast one with the same rules on top. Turns out we can. Number ten is still in here, but he lost the job.
 - I named the folder "Τools" with a Greek T and broke everything.
 
 ## To be honest
 
-- I didn't train anything. The talking is [Supertonic 3](https://huggingface.co/Supertone/supertonic-3), or [VoxCPM2](https://github.com/OpenBMB/VoxCPM) for number ten, and the listening is [Whisper](https://github.com/openai/whisper).
+- I didn't train anything. The talking is [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) and the listening is [Whisper](https://github.com/openai/whisper). What's in here is the rules that make them behave in Greek, and the server around them.
 - Claude wrote the code. I ran it, listened, complained and decided.
-- The fast voice isn't mine. It comes ready with the model, so other people have him too.
 - He says English words with a Greek accent. I tried three other ways and this one still sounded best.
-- I've only tested the listening on number ten's voice, not on mine. It got 1 word wrong out of 58, and 5 when I added noise.
-- It's not as good as Claude. But it's free, and it's mine.
+- I've only tested the listening on computer voices, not on a real person. Not even me. It got 70 of 73 words right in a mixed Greek and English text, and it missed a question mark.
+- It's not as good as Claude. But it's free.
+
+## Install
+
+You need a Mac with Apple Silicon and [Homebrew](https://brew.sh). I've only run it on one with 24 GB of memory.
+
+```bash
+git clone https://github.com/notTeo/voice.git
+cd voice
+brew install python@3.11 ffmpeg
+python3.11 -m venv env
+env/bin/pip install -r requirements.txt
+```
+
+The models, about 5 GB, download the first time you use them.
 
 ## Start
 
-Double-click `start.command` and wait for `Ready`. Test page: http://127.0.0.1:8123
+Double-click `start.command` and wait for `Ready`. Then open http://127.0.0.1:8123 to try it.
 
 ## Use it from a project
 
@@ -43,58 +53,53 @@ curl http://127.0.0.1:8123/speak -H "Content-Type: application/json" \
 curl http://127.0.0.1:8123/transcribe -F file=@recording.m4a
 ```
 
-Transcribing uses the large Whisper model. Add `-F model=turbo` for the faster one.
-
-Add `"voice": "ten"` to `/speak` for number ten, or `"again": true` when a saved sentence came out badly.
-
-## Files
-
-| Yours to change | What it is |
+| Option | What it does |
 |---|---|
-| `voice.wav` | **Number ten. Back it up: he cannot be made again.** |
-| `words.json` | How to say English words, in Greek letters. Only needed for the ones he gets wrong by himself |
+| `/speak` with `"again": true` | Makes a sentence again, when the saved one came out badly |
+| `/speak` with `"voice": "ten"` | Uses number ten |
+| `/transcribe` with `-F model=turbo` | Uses the smaller Whisper: faster, a few more mistakes |
+
+## Make it yours
+
+| Change this | To get this |
+|---|---|
+| `words.json` | How to say an English word, in Greek letters. Only for the ones he gets wrong by himself |
 | `terms.txt` | Names and terms the transcription should recognise |
+| `FAST_VOICE` in `app/tts.py` | Another man or woman. `tools/try_voices.py` plays all ten |
+| `GREEK_SPEED`, `ENGLISH_SPEED`, `PAUSE`, `LOUDNESS` in `app/tts.py` | How he talks |
+| `IDLE` in `app/server.py` | How long the models wait before they leave the memory |
 
-| The rest | What it is |
-|---|---|
-| `start.command` | Starts everything |
-| `app/` | The program: the API, speaking, questions, transcribing, the test page |
-| `tools/try_small.py` | Plays the five men of the fast engine. Put the one you like in `FAST_VOICE`, in `app/tts.py` |
-| `tools/new_voice.py` | Makes a new number ten from a description |
-| `tools/check_speed.py` | Measures the memory and speed of a voice |
-| `tools/check_listening.py` | Scores both transcription models |
-| `cache/`, `recordings/`, `voices/` | Made by the program. Not on GitHub |
-| `unknown_words.txt` | English words he could not spell by himself. Add them to `words.json` |
+The first two work straight away. The rest need a restart.
 
-Changes to `words.json` and `terms.txt` work straight away. Everything else needs a restart.
+English words he could not spell by himself are collected in `unknown_words.txt`.
 
 ## Good to know
 
-- The fast voice makes ten seconds of speech in about two. Number ten needs almost half a minute. Repeated sentences are instant.
+- Measured on a MacBook Pro M5: 20 seconds of speech in 4.3 seconds, with 0.6 GB of memory. Repeated sentences are instant.
+- Listening takes about 5 GB of memory while you use it, or about 3 GB on "all at once". Those are estimates from the size of the models.
 - Write numbers as words.
-- On the test page he starts talking when the first sentence is ready, so with number ten there can be gaps while he makes the next one.
-- When you record, grey text is a quick draft from the small model. The large model replaces it when you pause.
-- The fast voice takes about 0.6 GB of memory, and keeps most of it until you close the server. Number ten takes about 10 GB and listening about 5 GB, so they go to sleep after 5 quiet minutes (`IDLE` in `app/server.py`). The first use after that is slower.
-- `GREEK_SPEED`, `ENGLISH_SPEED`, `PAUSE` and `LOUDNESS` are at the top of `app/tts.py`. Changing the last two does not make sentences again.
-- There is no password. Do not open it to the internet as it is.
+- Word by word lives on the test page. The API answers when the whole text is ready.
+- There is no password, and it only answers this Mac. Do not open it to the internet as it is.
 
-## Install on another Mac (Apple Silicon, 24 GB memory recommended)
+## Number ten
 
-Copy the folder without `env`, then:
+He needs his own packages, another 5 GB of download and about 10 GB of memory:
 
 ```bash
-brew install python@3.11 ffmpeg
-python3.11 -m venv env
-env/bin/pip install -r requirements.txt
+env/bin/pip install -r requirements-ten.txt
 ```
 
-The models (about 10 GB, half of it for number ten) download the first time they are used.
+He lives in `voice.wav`. Don't like him? `tools/new_voice.py` invents someone else from a description.
 
 ## Thanks to
 
-- [Supertonic 3](https://huggingface.co/Supertone/supertonic-3), the fast voice (OpenRAIL-M: free, with rules on what you may use it for)
-- [VoxCPM2](https://github.com/OpenBMB/VoxCPM), which is number ten (Apache 2.0)
+- [Supertonic 3](https://huggingface.co/Supertone/supertonic-3), the voice
 - [Whisper](https://github.com/openai/whisper), through [mlx-whisper](https://pypi.org/project/mlx-whisper/), which does the listening
-- [Praat](https://www.praat.org), through [Parselmouth](https://github.com/YannickJadoul/Parselmouth), which hears when a question isn't one
+- [VoxCPM2](https://github.com/OpenBMB/VoxCPM), which is number ten
+- [Praat](https://www.praat.org), through [Parselmouth](https://github.com/YannickJadoul/Parselmouth), which lifts the questions
+- [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict), which knows how English words sound
 - [STOMA](https://github.com/aangelakis/STOMA), the Greek recordings that got me here, even though none of them are in the final voice
-- [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict), which knows how English words sound. Copyright (C) 1993-2015 Carnegie Mellon University
+
+## Licence
+
+My code is [MIT](LICENSE). The parts it uses have their own: the Supertonic 3 model is OpenRAIL-M, which has rules on what you may use it for, Parselmouth is GPL-3, and the dictionary's licence is in `app/cmudict-LICENSE.txt`.

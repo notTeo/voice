@@ -16,7 +16,7 @@ import pitch
 ROOT = Path(__file__).resolve().parent.parent
 VOICE, WORDS, UNKNOWN, CACHE = ROOT / "voice.wav", ROOT / "words.json", ROOT / "unknown_words.txt", ROOT / "cache"
 
-FAST_VOICE = "M5" # M1 to M5 are men, F1 to F5 are women. tools/try_small.py plays the men.
+FAST_VOICE = "M5" # M1 to M5 are men, F1 to F5 are women. tools/try_voices.py plays them all.
 GREEK_SPEED, ENGLISH_SPEED = 1.2, 1.0  # For the fast voice. 0.7 is slow, 2.0 is very fast.
 LOUDNESS = -15.0  # Speech level in dB. -13 is louder, -18 is quieter.
 PAUSE = 0.75      # Seconds of silence after a sentence.
@@ -38,7 +38,7 @@ class WordsError(Exception):
 
 
 class MissingVoice(Exception):
-    """There is no voice.wav."""
+    """Number ten needs voice.wav and its own packages."""
 
 
 def load(voice):
@@ -47,7 +47,10 @@ def load(voice):
     if voice in engines:
         return
     if voice == "ten":
-        from voxcpm import VoxCPM
+        try:
+            from voxcpm import VoxCPM
+        except ModuleNotFoundError as error:
+            raise MissingVoice("Number ten is not installed. Run: env/bin/pip install -r requirements-ten.txt") from error
         engines[voice] = VoxCPM.from_pretrained("openbmb/VoxCPM2", load_denoiser=False, optimize=False)
     else:
         from supertonic import TTS
