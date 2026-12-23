@@ -1,4 +1,6 @@
 """Speech to text: Whisper on Apple's MLX."""
+import gc
+import time
 from pathlib import Path
 
 TERMS = Path(__file__).resolve().parent.parent / "terms.txt"
@@ -7,19 +9,34 @@ MODELS = {
     "turbo": "mlx-community/whisper-large-v3-turbo",  # Faster. Writes the live drafts.
 }
 loaded = {}
+last_used = 0.0
 
 
-def load():
-    """Keeps both models in memory. mlx-whisper holds one, and would reload at every switch."""
+def load(*names):
+    """Keeps the models in use in memory. mlx-whisper holds only one, and would reload at every switch."""
+    global last_used
+    last_used = time.time()
     import mlx.core as mx
     from mlx_whisper.load_models import load_model
-    for name, repo in MODELS.items():
-        loaded[name] = load_model(repo, dtype=mx.float16)
+    for name in names:
+        if name not in loaded:
+            loaded[name] = load_model(MODELS[name], dtype=mx.float16)
+
+
+def unload():
+    from mlx_whisper.transcribe import ModelHolder
+    ModelHolder.model = ModelHolder.model_path = None
+    loaded.clear()
+    gc.collect()
+    import mlx.core as mx
+    mx.clear_cache()
 
 
 def transcribe(path, model="large"):
+    global last_used
     import mlx_whisper
     from mlx_whisper.transcribe import ModelHolder
+    load(model)
     ModelHolder.model, ModelHolder.model_path = loaded[model], MODELS[model]
     terms = " ".join(TERMS.read_text(encoding="utf-8").split()) if TERMS.exists() else ""
 
@@ -29,6 +46,7 @@ def transcribe(path, model="large"):
     result = run()
     if result.get("language") not in ("el", "en"):  # Short clips can be mistaken for another language.
         result = run(language="el")
+    last_used = time.time()
     return {
         "text": result["text"].strip(),
         "language": result.get("language"),

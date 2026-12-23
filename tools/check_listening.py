@@ -66,7 +66,7 @@ def main():
     clean, noisy = RECORDINGS / "clean.wav", RECORDINGS / "noisy.wav"
     print("He is reading the text. The first time takes a minute or two...", flush=True)
     run("curl", "-sSf", f"{API}/speak", "-H", "Content-Type: application/json", "-o", str(clean),
-        "-d", json.dumps({"text": TEXT}))
+        "-d", json.dumps({"text": TEXT, "voice": "ten"}))
     run("ffmpeg", "-y", "-loglevel", "error", "-i", str(clean), "-filter_complex", NOISE, str(noisy))
     summary = []
     for model in ("turbo", "large"):

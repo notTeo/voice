@@ -24,7 +24,7 @@ output{display:block;margin-top:12px;white-space:pre-wrap}
 <p>
   <button id="speak">Speak</button>
   <button id="again" class="quiet">Say it again</button>
-  <label><input type="checkbox" id="quality"> Higher quality, slower</label>
+  <label><input type="checkbox" id="ten"> Voice 10, much slower</label>
 </p>
 <output id="status"></output>
 <audio id="player" controls hidden></audio>
@@ -56,19 +56,19 @@ let speaking = null
 
 async function speak(again) {
   if (speaking) { speaking.stop(); return }
-  const text = $('text').value, high_quality = $('quality').checked, sound = new AudioContext()
+  const text = $('text').value, voice = $('ten').checked ? 'ten' : 'fast', sound = new AudioContext()
   const run = speaking = {stopped: false, stop() { this.stopped = true; sound.close(); done('Stopped') }}
   const done = message => {
     if (speaking == run) speaking = null
     $('speak').textContent = 'Speak'; $('again').disabled = false; $('status').textContent = message
   }
   $('speak').textContent = 'Stop'; $('again').disabled = true; $('player').hidden = true
-  $('status').textContent = 'Making the first sentence...'
+  $('status').textContent = 'Making the first sentence. It takes longer if he was asleep.'
   try {
     const plan = await (await ask('/sentences', {text})).json()
     let next = 0, count = 0
     for (const sentence of plan.sentences) {
-      const audio = await (await ask('/speak', {text: sentence.text, high_quality, again})).arrayBuffer()
+      const audio = await (await ask('/speak', {text: sentence.text, voice, again})).arrayBuffer()
       if (run.stopped) return
       const clip = sound.createBufferSource()
       clip.buffer = await sound.decodeAudioData(audio)
@@ -79,7 +79,7 @@ async function speak(again) {
       $('status').textContent = `${++count} of ${plan.sentences.length} sentences ready`
     }
     // Everything is saved by now, so the whole recording comes at once, for replaying.
-    const whole = await (await ask('/speak', {text, high_quality})).blob()
+    const whole = await (await ask('/speak', {text, voice})).blob()
     if (run.stopped) return
     URL.revokeObjectURL($('player').src)
     $('player').src = URL.createObjectURL(whole); $('player').hidden = false
@@ -172,7 +172,10 @@ $('record').onclick = async () => {
   $('record').disabled = true; $('written').textContent = ''
   try {
     live = await startRecording()
-    $('record').textContent = 'Stop'; $('heard').textContent = 'Listening. Grey text is a draft.'
+    $('record').textContent = 'Stop'; $('heard').textContent = 'You can talk. The first words take a little longer.'
+    const mine = live
+    ask('/listen', {}).then(() => { if (live == mine) $('heard').textContent = 'Listening. Grey text is a draft.' })
+      .catch(error => { $('heard').textContent = error.message })
   } catch (error) { $('heard').textContent = 'Microphone problem: ' + error.message }
   $('record').disabled = false
 }

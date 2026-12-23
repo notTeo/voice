@@ -1,6 +1,6 @@
 """Local voice API. Start it with start.command, then open http://127.0.0.1:8123
 
-POST /speak       {"text": "...", "high_quality": false, "again": false}  ->  WAV audio
+POST /speak       {"text": "...", "voice": "fast", "again": false}  ->  WAV audio
 POST /transcribe  audio in the "file" field, optional "model" (large or turbo)  ->  {"text", "language", "segments"}
 """
 import asyncio
@@ -23,6 +23,7 @@ import tts
 HERE = Path(__file__).resolve().parent
 HOST, PORT = "127.0.0.1", 8123  # No password, so keep it reachable from this Mac only.
 MAX_UPLOAD = 200 * 1024 * 1024
+IDLE = 5 * 60  # Seconds without use before a model leaves the memory.
 
 # Both models stay on one thread: they misbehave when requests jump between threads.
 worker = ThreadPoolExecutor(1)
@@ -32,14 +33,28 @@ async def on_worker(fn, *args):
     return await asyncio.get_running_loop().run_in_executor(worker, fn, *args)
 
 
+def unload_idle():
+    now = time.time()
+    if tts.engines and now - tts.last_used > IDLE:
+        tts.unload()
+        print("Voice asleep, memory freed", flush=True)
+    if stt.loaded and now - stt.last_used > IDLE:
+        stt.unload()
+        print("Transcription asleep, memory freed", flush=True)
+
+
+async def housekeeping():
+    while True:
+        await asyncio.sleep(min(IDLE, 30))
+        await on_worker(unload_idle)
+
+
 @asynccontextmanager
 async def lifespan(app):
-    print("Loading the voice...", flush=True)
-    await on_worker(tts.load)
-    print("Loading the transcription...", flush=True)
-    await on_worker(stt.load)
+    task = asyncio.create_task(housekeeping())
     print(f"Ready: http://{HOST}:{PORT}", flush=True)
     yield
+    task.cancel()
 
 
 app = FastAPI(title="Voice API", lifespan=lifespan)
@@ -47,7 +62,7 @@ app = FastAPI(title="Voice API", lifespan=lifespan)
 
 class SpeakRequest(BaseModel):
     text: str = Field(min_length=1, max_length=5000)
-    high_quality: bool = False
+    voice: Literal["fast", "ten"] = "fast"
     again: bool = False  # Ignore the saved audio and make a new take.
 
 
@@ -77,13 +92,23 @@ def sentences(request: SpeakRequest):
 async def speak(request: SpeakRequest):
     started = time.time()
     sentences, unknown = prepare(request.text)
-    from_cache = not request.again and tts.is_cached(sentences, request.high_quality)
-    audio = await on_worker(tts.speak, sentences, request.high_quality, request.again)
+    try:
+        from_cache = not request.again and tts.is_cached(sentences, request.voice)
+        audio = await on_worker(tts.speak, sentences, request.voice, request.again)
+    except tts.MissingVoice as error:
+        raise HTTPException(500, str(error)) from error
     return Response(audio, media_type="audio/wav", headers={
         "X-Cached": str(from_cache).lower(),
         "X-Seconds": f"{time.time() - started:.1f}",
         "X-Unknown-Words": ",".join(unknown)[:2000],
     })
+
+
+@app.post("/listen")
+async def listen():
+    """Loads the transcription ahead of time, when recording starts."""
+    await on_worker(stt.load, "turbo", "large")
+    return {"ready": True}
 
 
 @app.post("/transcribe")

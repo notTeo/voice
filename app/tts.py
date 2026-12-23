@@ -1,4 +1,5 @@
-"""Text to speech: VoxCPM2 speaking with the voice in voice.wav."""
+"""Text to speech, with two voices: "fast" (Supertonic 3) and "ten" (VoxCPM2 copying voice.wav)."""
+import gc
 import hashlib
 import io
 import json
@@ -9,11 +10,14 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+import english
 import pitch
 
 ROOT = Path(__file__).resolve().parent.parent
 VOICE, WORDS, UNKNOWN, CACHE = ROOT / "voice.wav", ROOT / "words.json", ROOT / "unknown_words.txt", ROOT / "cache"
 
+FAST_VOICE = "M5" # M1 to M5 are men, F1 to F5 are women. tools/try_small.py plays the men.
+GREEK_SPEED, ENGLISH_SPEED = 1.2, 1.0  # For the fast voice. 0.7 is slow, 2.0 is very fast.
 LOUDNESS = -15.0  # Speech level in dB. -13 is louder, -18 is quieter.
 PAUSE = 0.75      # Seconds of silence after a sentence.
 SHORT_PAUSE = 0.3 # The same, where a long sentence was cut at a comma.
@@ -22,21 +26,42 @@ MARGIN = 0.06     # Seconds kept around each sentence, so soft sounds are not cu
 
 GREEK = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]")
 ENGLISH_WORD = re.compile(r"[A-Za-z]+(?:['’-][A-Za-z]+)*")
+ENGLISH_PHRASE = re.compile(rf"{ENGLISH_WORD.pattern}(?:,? {ENGLISH_WORD.pattern}){{3,}}")
 QUESTION_WORD = re.compile(r"(?<!\w)(τι|ποι\w+|πόσ\w+|πού|πώς|πότε|γιατί)(?!\w)", re.I)
 
-model = None
+engines = {}  # The voices in memory now.
+last_used = 0.0
 
 
 class WordsError(Exception):
     """words.json has a typo."""
 
 
-def load():
-    global model
-    if not VOICE.exists():
-        raise SystemExit("voice.wav is missing. Put a 6-10 second clip there, or run tools/new_voice.py.")
-    from voxcpm import VoxCPM
-    model = VoxCPM.from_pretrained("openbmb/VoxCPM2", load_denoiser=False, optimize=False)
+class MissingVoice(Exception):
+    """There is no voice.wav."""
+
+
+def load(voice):
+    global last_used
+    last_used = time.time()
+    if voice in engines:
+        return
+    if voice == "ten":
+        from voxcpm import VoxCPM
+        engines[voice] = VoxCPM.from_pretrained("openbmb/VoxCPM2", load_denoiser=False, optimize=False)
+    else:
+        from supertonic import TTS
+        engines[voice] = TTS(auto_download=True)
+
+
+def unload():
+    big = "ten" in engines
+    engines.clear()
+    gc.collect()
+    if big:
+        import torch
+        if torch.backends.mps.is_available():
+            torch.mps.empty_cache()
 
 
 # --- Preparing the text ---
@@ -72,7 +97,7 @@ def split(text):
 
 
 def respell(sentence, words):
-    """Writes known English words in Greek letters. Fully English sentences stay as they are."""
+    """Writes English words in Greek letters. English sentences and long English phrases stay as they are."""
     if not GREEK.search(sentence):
         return sentence, set()
     # The model reads the Greek question mark as a pause.
@@ -81,29 +106,38 @@ def respell(sentence, words):
 
     def swap(match):
         word = match[0].lower().replace("’", "'")
-        if word not in words:
+        greek = words.get(word) or english.in_greek(match[0])
+        if not greek:
             missing.add(word)
-        return words.get(word, match[0])
-    return ENGLISH_WORD.sub(swap, sentence), missing
+        return greek or match[0]
+
+    out, end = "", 0
+    for phrase in ENGLISH_PHRASE.finditer(sentence):
+        out += ENGLISH_WORD.sub(swap, sentence[end:phrase.start()]) + phrase[0]
+        end = phrase.end()
+    return out + ENGLISH_WORD.sub(swap, sentence[end:]), missing
 
 
 # --- Making the audio ---
 
-def is_cached(sentences, high_quality):
-    return all(cache_path(sentence, high_quality).exists() for sentence in sentences)
+def is_cached(sentences, voice):
+    return all(cache_path(sentence, voice).exists() for sentence in sentences)
 
 
-def cache_path(sentence, high_quality):
-    voice = hashlib.sha256(VOICE.read_bytes()).hexdigest()
-    key = json.dumps([voice, high_quality, sentence])
-    return CACHE / f"{hashlib.sha256(key.encode()).hexdigest()}.wav"
+def cache_path(sentence, voice):
+    sound = [FAST_VOICE, *pace(sentence)]
+    if voice == "ten":
+        if not VOICE.exists():
+            raise MissingVoice("voice.wav is missing. Put a 6-10 second clip there, or run tools/new_voice.py.")
+        sound = hashlib.sha256(VOICE.read_bytes()).hexdigest()
+    return CACHE / f"{hashlib.sha256(json.dumps([sound, sentence]).encode()).hexdigest()}.wav"
 
 
-def speak(sentences, high_quality=False, again=False):
+def speak(sentences, voice="fast", again=False):
     """One WAV with all the sentences. Each is made once and reused, unless a new take is asked for."""
     parts = []
     for sentence in sentences:
-        audio, rate = make(sentence, high_quality, again)
+        audio, rate = make(sentence, voice, again)
         parts += [level(trim(audio, rate), rate), np.zeros(int(rate * gap_after(sentence)), np.float32)]
     buffer = io.BytesIO()
     sf.write(buffer, np.concatenate(parts[:-1]), rate, format="WAV", subtype="PCM_16")
@@ -116,14 +150,17 @@ def gap_after(sentence):
     return max(pause - 2 * MARGIN, 0)
 
 
-def make(sentence, high_quality, again=False):
-    path = cache_path(sentence, high_quality)
+def make(sentence, voice, again=False):
+    global last_used
+    path = cache_path(sentence, voice)
     if again or not path.exists():
+        load(voice)
         CACHE.mkdir(exist_ok=True)
         unfinished = path.with_name(f"{path.stem}.{time.time_ns()}.part")
-        audio = say(sentence, 25 if high_quality else 10)
-        sf.write(unfinished, audio, model.tts_model.sample_rate, format="WAV", subtype="FLOAT")
+        audio, rate = (say_ten if voice == "ten" else say_fast)(sentence)
+        sf.write(unfinished, audio, rate, format="WAV", subtype="FLOAT")
         unfinished.replace(path)
+        last_used = time.time()
     return sf.read(path, dtype="float32")
 
 
@@ -140,22 +177,41 @@ def trim(audio, rate):
     return audio[max(heard[0] - margin, 0) * frame:(heard[-1] + 1 + margin) * frame]
 
 
-def say(sentence, steps):
-    """One sentence. Yes/no questions are retried, then corrected, if they still sound like statements."""
+def should_rise(sentence):
+    """Greek yes/no questions. "Πού, τι, πότε" carry the tone themselves and the ending falls, so those are left alone."""
+    asks = GREEK.search(sentence) and sentence.rstrip(' "»)').endswith("?")
+    return bool(asks and not QUESTION_WORD.search(sentence))
+
+
+def pace(sentence):
+    """Language and speed for the fast voice."""
+    return ("el", GREEK_SPEED) if GREEK.search(sentence) else ("en", ENGLISH_SPEED)
+
+
+def say_fast(sentence):
+    """Supertonic never raises a Greek question by itself, so its ending is always lifted."""
+    engine, (language, speed) = engines["fast"], pace(sentence)
+    audio, _ = engine.synthesize(sentence, voice_style=engine.get_voice_style(FAST_VOICE), speed=speed, lang=language)
+    audio, rate = np.asarray(audio, dtype=np.float32).squeeze(), engine.sample_rate
+    return (pitch.raise_ending(audio, rate, 4.0) if should_rise(sentence) else audio), rate
+
+
+def say_ten(sentence):
+    """VoxCPM2 sometimes raises a question by itself, so it gets three tries before its ending is lifted."""
+    engine = engines["ten"]
+    rate = engine.tts_model.sample_rate
+
     def take():
-        audio = model.generate(text=sentence, inference_timesteps=steps, reference_wav_path=str(VOICE))
+        audio = engine.generate(text=sentence, inference_timesteps=10, reference_wav_path=str(VOICE))
         return np.asarray(audio, dtype=np.float32).squeeze()
 
-    first = take()
-    asks = GREEK.search(sentence) and sentence.rstrip(' "»)').endswith("?")
-    # In Greek "πού, τι, πότε" carry the tone and the ending falls, so those are left alone.
-    if not asks or QUESTION_WORD.search(sentence):
-        return first
-    rate, takes = model.tts_model.sample_rate, [first]
+    takes = [take()]
+    if not should_rise(sentence):
+        return takes[0], rate
     while pitch.rise(takes[-1], rate) < 3.0 and len(takes) < 3:
         takes.append(take())
     best = max(takes, key=lambda audio: pitch.rise(audio, rate))
-    return best if pitch.rise(best, rate) >= 3.0 else pitch.raise_ending(best, rate)
+    return (best if pitch.rise(best, rate) >= 3.0 else pitch.raise_ending(best, rate)), rate
 
 
 def level(audio, rate):
