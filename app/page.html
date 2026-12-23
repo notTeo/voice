@@ -38,7 +38,7 @@ output{display:block;margin-top:12px;white-space:pre-wrap}
 </p>
 <p><label>Show the text <select id="mode">
   <option value="words">word by word</option>
-  <option value="whole">all at once, when it is finished</option>
+  <option value="whole">all at once, every time you pause</option>
 </select></label></p>
 <output id="heard"></output>
 <output id="written"></output>
@@ -98,7 +98,7 @@ $('again').onclick = () => speak(true)
 // --- Speech to text ---
 // Word by word: each sentence is written as soon as it ends. While you talk, a fast model writes grey drafts first.
 // In the end the whole recording is heard once more, because the model makes fewer mistakes when it knows the context.
-// All at once: the large model gets the whole recording when it is over.
+// All at once: no drafts. Each part is written whole at every pause, while it keeps listening.
 
 const PAUSE = 0.65, LONGEST = 25, BEFORE = 0.4, DRAFT_EVERY = 1000, WORD_EVERY = 70
 let live = null, job = 0
@@ -184,29 +184,18 @@ async function startRecording(words) {
   sound.createMediaStreamSource(mic).connect(tap)
 
   const close = () => { mic.getTracks().forEach(t => t.stop()); tap.port.onmessage = null; sound.close() }
-  if (!words) {
-    const chunks = []
-    tap.port.onmessage = ({data}) => chunks.push(data)
-    return {async stop() {
-      close()
-      const mine = job
-      $('heard').textContent = 'Transcribing...'
-      try { const text = await transcribe(wav(chunks, rate), 'live.wav', 'large'); if (mine == job) finished(text) }
-      catch (error) { if (mine == job) $('heard').textContent = error.message }
-    }}
-  }
-
   let drafting = false, sentences = 0
   const everything = []
   const cut = cutter(rate, sentence => { sentences++; sentence.line = newLine(true) }, async ({chunks, voiced, line}) => {
     if (voiced < TOO_SHORT) { line.remove(); return }
+    if (!words) line.textContent = '... '
     try {
       const text = await transcribe(wav(chunks, rate), 'live.wav', 'large')
-      if (text) { line.className = ''; show(line, text) } else line.remove()
+      if (text) { line.className = ''; show(line, text, !words) } else line.remove()
     } catch (error) { $('heard').textContent = error.message }
   })
   tap.port.onmessage = ({data}) => { everything.push(data); cut.push(data) }
-  const drafts = setInterval(async () => {
+  const drafts = words && setInterval(async () => {
     const now = cut.sentence
     if (drafting || !now || now.voiced < 0.4 || now.drafted == now.voiced) return
     drafting = true; now.drafted = now.voiced
@@ -240,7 +229,7 @@ async function hearAgain(file, name, mine, showing) {
 }
 
 /** Cuts a file into sentences and writes each one as soon as it is ready. */
-async function writeSentences(sound, file, mine) {
+async function writeSentences(sound, file, mine, atOnce) {
   const rate = sound.sampleRate, size = Math.round(rate * 0.043), sentences = []
   const all = new Float32Array(sound.length)
   for (let c = 0; c < sound.numberOfChannels; c++) sound.getChannelData(c).forEach((x, i) => { all[i] += x / sound.numberOfChannels })
@@ -252,7 +241,7 @@ async function writeSentences(sound, file, mine) {
     $('heard').textContent = `Listening to sentence ${++count} of ${sentences.length}`
     const text = await transcribe(wav(chunks, rate), 'part.wav', 'large')
     if (mine != job) return
-    showing = showing.then(() => mine == job && text && show(newLine(false), text))
+    showing = showing.then(() => mine == job && text && show(newLine(false), text, atOnce))
   }
   if (sentences.length > 1) { await hearAgain(file, file.name, mine, showing); return }
   await showing
@@ -266,9 +255,9 @@ $('record').onclick = async () => {
   try {
     live = await startRecording(words)
     $('record').textContent = 'Stop'
-    $('heard').textContent = words ? 'You can talk. The first words take a little longer.' : 'You can talk. The text comes when you press Stop.'
+    $('heard').textContent = 'You can talk. The first words take a little longer.'
     const mine = live
-    ask('/listen', {drafts: words}).then(() => { if (live == mine && words) $('heard').textContent = 'Listening. Grey text is a draft.' })
+    ask('/listen', {drafts: words}).then(() => { if (live == mine) $('heard').textContent = words ? 'Listening. Grey text is a draft.' : 'Listening. The text comes when you pause.' })
       .catch(error => { $('heard').textContent = error.message })
   } catch (error) { $('heard').textContent = 'Microphone problem: ' + error.message; $('file').disabled = $('mode').disabled = false }
   $('record').disabled = false
@@ -280,9 +269,9 @@ $('file').onchange = async event => {
   event.target.value = ''
   try {
     // Some videos can only be opened by the server. Those are written all at once.
-    const sound = wordByWord() && await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await file.arrayBuffer()).catch(() => null)
+    const atOnce = !wordByWord(), sound = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await file.arrayBuffer()).catch(() => null)
     if (mine != job) return
-    if (sound) { await writeSentences(sound, file, mine); return }
+    if (sound) { await writeSentences(sound, file, mine, atOnce); return }
     const text = await transcribe(file, file.name, 'large')
     if (mine == job) finished(text)
   } catch (error) { if (mine == job) $('heard').textContent = error.message }

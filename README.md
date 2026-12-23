@@ -3,7 +3,7 @@
 Greek and English, mixed the way Greeks actually talk. It reads text out loud and writes down what you say, on your own Mac, for free.
 
 - **It talks.** Give it "Το meeting άλλαξε, στείλε μου το report" and it reads it without falling apart.
-- **It listens.** You talk, it writes, word by word or all at once.
+- **It listens.** You talk, it writes: word by word, or a whole part every time you pause.
 - **It's an API**, so every project can use it. No account, no paid service, and your voice stays on your Mac.
 
 ## How this happened
@@ -85,7 +85,7 @@ English words he could not spell by himself are collected in `unknown_words.txt`
 - Measured on a MacBook Pro M5: 20 seconds of speech in 4.3 seconds, with 0.6 GB of memory. Repeated sentences are instant.
 - Listening takes about 5 GB of memory while you use it, or about 3 GB on "all at once". Those are estimates from the size of the models.
 - Write numbers as words.
-- Word by word lives on the test page. When the recording is over, the large model hears all of it once more and corrects the text. The API answers when the whole text is ready.
+- The live writing is on the test page. A pause of 0.65 seconds ends a part, and you can keep talking while it is written (`PAUSE` in `app/page.html`). When the recording is over, the large model hears all of it once more and corrects the text. The API answers when the whole text is ready.
 - There is no password, and it only answers this Mac. Do not open it to the internet as it is.
 
 ## Number ten
