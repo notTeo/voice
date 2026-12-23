@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 VOICE, WORDS, UNKNOWN, CACHE = HERE / "voice.wav", HERE / "words.json", HERE / "unknown_words.txt", HERE / "cache"
 
 LOUDNESS = -15.0  # Speech level in dB. -13 is louder, -18 is quieter.
-PAUSE = 1.0       # Seconds of silence after a sentence.
+PAUSE = 0.75      # Seconds of silence after a sentence.
 SHORT_PAUSE = 0.3 # The same, where a long sentence was cut at a comma.
 MAX_SENTENCE = 220
 MARGIN = 0.06     # Seconds kept around each sentence, so soft sounds are not cut.
@@ -99,11 +99,11 @@ def cache_path(sentence, high_quality):
     return CACHE / f"{hashlib.sha256(key.encode()).hexdigest()}.wav"
 
 
-def speak(sentences, high_quality=False):
-    """One WAV with all the sentences. Each sentence is made once, then reused."""
+def speak(sentences, high_quality=False, again=False):
+    """One WAV with all the sentences. Each is made once and reused, unless a new take is asked for."""
     parts = []
     for sentence in sentences:
-        audio, rate = make(sentence, high_quality)
+        audio, rate = make(sentence, high_quality, again)
         pause = PAUSE if re.search(r'[.!?;…]["»)]*$', sentence) else SHORT_PAUSE
         parts += [level(trim(audio, rate), rate), np.zeros(int(rate * max(pause - 2 * MARGIN, 0)), np.float32)]
     buffer = io.BytesIO()
@@ -111,9 +111,9 @@ def speak(sentences, high_quality=False):
     return buffer.getvalue()
 
 
-def make(sentence, high_quality):
+def make(sentence, high_quality, again=False):
     path = cache_path(sentence, high_quality)
-    if not path.exists():
+    if again or not path.exists():
         CACHE.mkdir(exist_ok=True)
         unfinished = path.with_name(f"{path.stem}.{time.time_ns()}.part")
         audio = say(sentence, 25 if high_quality else 10)

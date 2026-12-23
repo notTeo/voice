@@ -1,6 +1,6 @@
 """Local voice API. Start it with start.command, then open http://127.0.0.1:8123
 
-POST /speak       {"text": "...", "high_quality": false}  ->  WAV audio
+POST /speak       {"text": "...", "high_quality": false, "again": false}  ->  WAV audio
 POST /transcribe  audio file in the "file" field          ->  {"text", "language", "segments"}
 """
 import asyncio
@@ -45,6 +45,7 @@ app = FastAPI(title="Voice API", lifespan=lifespan)
 class SpeakRequest(BaseModel):
     text: str = Field(min_length=1, max_length=5000)
     high_quality: bool = False
+    again: bool = False  # Ignore the saved audio and make a new take.
 
 
 @app.get("/")
@@ -61,8 +62,8 @@ async def speak(request: SpeakRequest):
         raise HTTPException(500, str(error)) from error
     if not sentences:
         raise HTTPException(422, "text is empty")
-    from_cache = tts.is_cached(sentences, request.high_quality)
-    audio = await on_worker(tts.speak, sentences, request.high_quality)
+    from_cache = not request.again and tts.is_cached(sentences, request.high_quality)
+    audio = await on_worker(tts.speak, sentences, request.high_quality, request.again)
     return Response(audio, media_type="audio/wav", headers={
         "X-Cached": str(from_cache).lower(),
         "X-Seconds": f"{time.time() - started:.1f}",

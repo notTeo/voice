@@ -58,7 +58,7 @@ curl http://127.0.0.1:8123/speak -H "Content-Type: application/json" \
 curl http://127.0.0.1:8123/transcribe -F file=@recording.m4a
 ```
 
-Add `"high_quality": true` to `/speak` for a slower, slightly cleaner result.
+Add `"high_quality": true` to `/speak` for a slower, slightly cleaner result, or `"again": true` when a saved sentence came out badly.
 
 ## Files
 
