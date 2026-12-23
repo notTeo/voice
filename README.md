@@ -8,15 +8,22 @@ Greek and English, mixed the way Greeks actually talk. It reads text out loud an
 
 ## How this happened
 
-How on earth does Claude understand me so well, when I talk half in English (very average) and half in Greek (my mother tongue)? And how do I make the same thing myself, for free?
+How on earth does Claude understand my half English (very average) and half Greek (my mother tongue) so well? And how can I make the same thing myself, for free?
 
-At first I tried to train my own. Halfway through I found out that something like it already existed. So I took that model and played with it, round and round, for hours. That's pretty much how it went:
+So, somehow, four hours went by, and this is what I've managed. At first I tried to train it, but halfway through I found out that something like it already existed. So I played with that model, round and round, and that's pretty much how it goes.
 
-- English words sounded wrong in the middle of Greek, so now they're spelled in Greek letters. "Deadline" is "ντέντλαϊν". That's the whole trick. A pronunciation dictionary does it for about 125,000 words.
-- He couldn't ask a question. "Έφαγες;" sounded like he was informing me that I ate. So now the end of the question is lifted by force. Not perfect, but he asks.
-- I invented a man. I described him, listened to eleven tries, and kept number ten. He needed 10 GB of memory and almost half a minute to say ten seconds.
-- So I asked why we can't just use a tiny fast one with the same rules on top. Turns out we can. Number ten is still in here, but he lost the job.
-- I named the folder "Τools" with a Greek T and broke everything.
+The long version:
+
+1. **The training that never happened.** I found free Greek recordings and opened a notebook to train my own voice. The download links were dead. Then it turned out somebody had already trained a model on the same recordings. End of training.
+2. **The wrong man.** I installed the model that one was built on, [VoxCPM2](https://github.com/OpenBMB/VoxCPM), listened to a few voices and picked the best one. It was a woman. I wanted a butler. I asked Claude to clone one from ElevenLabs, and it said no.
+3. **Number ten.** So I described a man who doesn't exist, listened to eleven tries, and kept number ten.
+4. **"Deadline".** English words sounded wrong in the middle of Greek, so now they're spelled in Greek letters: "ντέντλαϊν". That's the whole trick. A pronunciation dictionary does it for about 125,000 words.
+5. **"Έφαγες;"** He couldn't ask a question. It sounded like he was informing me that I ate. Now the end of the question is lifted by force. Not perfect, but he asks.
+6. **The folder.** I named it "Τools" with a Greek T and broke everything.
+7. **The listening.** I tested it by having one computer talk to another. The big Whisper won, and it writes while you talk.
+8. **The bill.** Number ten needed 10 GB of memory and almost half a minute to say ten seconds. With the listening on top, 15 GB, just to chat.
+9. **The question I should have asked first.** Why can't we use a tiny, super fast one and give it the same rules? Turns out we can. The new man is 12 times faster and needs 0.6 GB. Number ten is still in here, but he lost the job.
+10. **Word by word.** I wanted to see the text appear one word at a time. It looked great and made more mistakes: 5 wrong words instead of 3. So now it hears everything once more at the end and corrects itself.
 
 ## To be honest
 
@@ -78,7 +85,7 @@ English words he could not spell by himself are collected in `unknown_words.txt`
 - Measured on a MacBook Pro M5: 20 seconds of speech in 4.3 seconds, with 0.6 GB of memory. Repeated sentences are instant.
 - Listening takes about 5 GB of memory while you use it, or about 3 GB on "all at once". Those are estimates from the size of the models.
 - Write numbers as words.
-- Word by word lives on the test page. The API answers when the whole text is ready.
+- Word by word lives on the test page. When the recording is over, the large model hears all of it once more and corrects the text. The API answers when the whole text is ready.
 - There is no password, and it only answers this Mac. Do not open it to the internet as it is.
 
 ## Number ten

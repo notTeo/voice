@@ -97,6 +97,7 @@ $('again').onclick = () => speak(true)
 
 // --- Speech to text ---
 // Word by word: each sentence is written as soon as it ends. While you talk, a fast model writes grey drafts first.
+// In the end the whole recording is heard once more, because the model makes fewer mistakes when it knows the context.
 // All at once: the large model gets the whole recording when it is over.
 
 const PAUSE = 0.65, LONGEST = 25, BEFORE = 0.4, DRAFT_EVERY = 1000, WORD_EVERY = 70
@@ -195,15 +196,16 @@ async function startRecording(words) {
     }}
   }
 
-  let drafting = false
-  const cut = cutter(rate, sentence => { sentence.line = newLine(true) }, async ({chunks, voiced, line}) => {
+  let drafting = false, sentences = 0
+  const everything = []
+  const cut = cutter(rate, sentence => { sentences++; sentence.line = newLine(true) }, async ({chunks, voiced, line}) => {
     if (voiced < TOO_SHORT) { line.remove(); return }
     try {
       const text = await transcribe(wav(chunks, rate), 'live.wav', 'large')
       if (text) { line.className = ''; show(line, text) } else line.remove()
     } catch (error) { $('heard').textContent = error.message }
   })
-  tap.port.onmessage = ({data}) => cut.push(data)
+  tap.port.onmessage = ({data}) => { everything.push(data); cut.push(data) }
   const drafts = setInterval(async () => {
     const now = cut.sentence
     if (drafting || !now || now.voiced < 0.4 || now.drafted == now.voiced) return
@@ -214,7 +216,11 @@ async function startRecording(words) {
     } catch (error) { $('heard').textContent = error.message }
     drafting = false
   }, DRAFT_EVERY)
-  return {stop() { clearInterval(drafts); close(); cut.finish(); $('heard').textContent = '' }}
+  return {stop() {
+    clearInterval(drafts); close(); cut.finish()
+    $('heard').textContent = ''
+    if (sentences > 1) hearAgain(wav(everything, rate), 'live.wav', job)
+  }}
 }
 
 function finished(text) {
@@ -222,8 +228,19 @@ function finished(text) {
   if (text) show(newLine(false), text, true)
 }
 
+/** Replaces the sentences with the text of the whole recording, which is more accurate. */
+async function hearAgain(file, name, mine, showing) {
+  $('heard').textContent = 'Checking it all once more...'
+  try {
+    const [text] = await Promise.all([transcribe(file, name, 'large'), showing])
+    if (mine != job) return
+    $('heard').textContent = ''
+    if (text) { $('written').textContent = ''; show(newLine(false), text, true) }
+  } catch (error) { if (mine == job) $('heard').textContent = error.message }
+}
+
 /** Cuts a file into sentences and writes each one as soon as it is ready. */
-async function writeSentences(sound, mine) {
+async function writeSentences(sound, file, mine) {
   const rate = sound.sampleRate, size = Math.round(rate * 0.043), sentences = []
   const all = new Float32Array(sound.length)
   for (let c = 0; c < sound.numberOfChannels; c++) sound.getChannelData(c).forEach((x, i) => { all[i] += x / sound.numberOfChannels })
@@ -237,6 +254,7 @@ async function writeSentences(sound, mine) {
     if (mine != job) return
     showing = showing.then(() => mine == job && text && show(newLine(false), text))
   }
+  if (sentences.length > 1) { await hearAgain(file, file.name, mine, showing); return }
   await showing
   if (mine == job) $('heard').textContent = $('written').textContent.trim() ? '' : 'Nothing heard.'
 }
@@ -264,7 +282,7 @@ $('file').onchange = async event => {
     // Some videos can only be opened by the server. Those are written all at once.
     const sound = wordByWord() && await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await file.arrayBuffer()).catch(() => null)
     if (mine != job) return
-    if (sound) { await writeSentences(sound, mine); return }
+    if (sound) { await writeSentences(sound, file, mine); return }
     const text = await transcribe(file, file.name, 'large')
     if (mine == job) finished(text)
   } catch (error) { if (mine == job) $('heard').textContent = error.message }
