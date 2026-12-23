@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>My voice</title><style>
+:root{color-scheme:light dark}body{font:16px/1.5 system-ui;max-width:640px;margin:40px auto;padding:0 20px}
+textarea{width:100%;box-sizing:border-box;font:inherit;padding:12px;border-radius:10px;border:1px solid #8886}
+button{font:inherit;font-weight:600;padding:10px 18px;border-radius:10px;border:0;background:#6d4aff;color:#fff;cursor:pointer}
+button:disabled{opacity:.5}audio{width:100%;margin-top:12px}h2{margin-top:36px}output{display:block;margin-top:12px;white-space:pre-wrap}
+</style><h1>My voice</h1>
+<h2>Text to speech</h2><textarea id="t" rows="4">Το meeting πήγε καλά, αλλά το deadline είναι την Παρασκευή.</textarea>
+<p><button id="s">Speak</button> <label><input type="checkbox" id="f"> Higher quality, slower</label></p><output id="so"></output><audio id="a" controls hidden></audio>
+<h2>Speech to text</h2><p><button id="r">Record</button> or <input type="file" id="u" accept="audio/*,video/*"></p><output id="ro"></output>
+<script>
+const $=i=>document.getElementById(i);let rec,url;
+$('s').onclick=async()=>{const b=$('s');b.disabled=true;$('so').textContent='Generating...';
+ try{const r=await fetch('/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:$('t').value,high_quality:$('f').checked})});
+  if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(typeof j.detail=='string'?j.detail:'Error '+r.status+'. Check the terminal.')}
+  if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(await r.blob());$('a').src=url;$('a').hidden=false;$('a').play().catch(()=>{});
+  const w=r.headers.get('X-Unknown-Words');$('so').textContent=(r.headers.get('X-Cached')=='true'?'From cache':r.headers.get('X-Seconds')+' seconds')+(w?'\nNot in words.json: '+w:'');
+ }catch(e){$('so').textContent=e.message}b.disabled=false};
+async function send(blob,name){$('ro').textContent='Transcribing...';const d=new FormData();d.append('file',blob,name);
+ try{const r=await fetch('/transcribe',{method:'POST',body:d}),j=await r.json();$('ro').textContent=r.ok?(j.text||'(nothing heard)'):'Error: '+j.detail}
+ catch(e){$('ro').textContent='Failed. Check the terminal.'}}
+$('u').onchange=e=>e.target.files[0]&&send(e.target.files[0],e.target.files[0].name);
+$('r').onclick=async()=>{if(rec){rec.stop();return}
+ try{const m=await navigator.mediaDevices.getUserMedia({audio:true}),c=[];rec=new MediaRecorder(m);
+  rec.ondataavailable=e=>c.push(e.data);rec.onstop=()=>{m.getTracks().forEach(t=>t.stop());const y=rec.mimeType;rec=null;$('r').textContent='Record';send(new Blob(c,{type:y}),y.includes('mp4')?'a.mp4':'a.webm')};
+  rec.start();$('r').textContent='Stop'}catch(e){rec=null;$('ro').textContent='Microphone blocked: '+e.message}};
+</script></html>

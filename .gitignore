@@ -1,0 +1,7 @@
+env/
+cache/
+voices/
+_to_delete/
+__pycache__/
+.DS_Store
+unknown_words.txt
