@@ -2,6 +2,7 @@
 
 env/bin/python -m unittest discover tests
 """
+import io
 import json
 import sys
 import unittest
@@ -10,6 +11,11 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
+import numpy as np  # noqa: E402
+import soundfile as sf  # noqa: E402
+
+import english  # noqa: E402
+import server  # noqa: E402
 import tts  # noqa: E402
 
 WORDS = json.loads((ROOT / "words.json").read_text(encoding="utf-8"))
@@ -147,6 +153,71 @@ class Text(unittest.TestCase):
         self.check([("Πόσο κάνει; 25€.", "Πόσο κάνει?", "είκοσι πέντε ευρώ.")])
 
 
+class Pauses(unittest.TestCase):
+    def gaps(self, text):
+        return [tts.gap_after(sentence) for sentence in read(text)]
+
+    def first(self, text):
+        return self.gaps(text)[0]
+
+    def test_full_stop_then_question_then_new_line(self):
+        stop = self.first("Ήρθα. Πάμε.")
+        self.assertEqual(self.first("Ήρθα… Πάμε."), stop)
+        for text in ("Ήρθες; Πάμε.", "Ήρθα! Πάμε."):
+            with self.subTest(text):
+                self.assertLess(stop, self.first(text))
+                self.assertLess(self.first(text), self.first("Ήρθα.\nΠάμε."))
+
+    def test_new_line_wins_over_what_is_before_it(self):
+        line = self.first("Ήρθα.\nΠάμε.")
+        for text in ("Ήρθα\nΠάμε.", "Ήρθες;\nΠάμε.", "Ήρθα!\nΠάμε.", "Ήρθα:\nΠάμε.", "Ήρθα.\n\n\nΠάμε.",
+                     "Ήρθα. \r\n \r\n Πάμε.", "Μήλα κ.λπ.\n\nΠάμε.", "Come in.\nSit down."):
+            with self.subTest(text):
+                self.assertEqual(len(self.gaps(text)), 2)
+                self.assertEqual(self.first(text), line)
+
+    def test_only_the_end_of_the_line_gets_the_long_pause(self):
+        self.assertEqual(self.gaps("Ένα. Δύο.\nΤρία. Τέσσερα.\n"),
+                         [self.first("Ήρθα. Πάμε."), self.first("Ήρθα.\nΠάμε."), *self.gaps("Ένα. Δύο.")])
+
+    def test_long_sentence_cut_at_a_comma_keeps_its_short_pause(self):
+        gaps = self.gaps("λέξη, " * 60 + "τέλος\nΠάμε.")
+        self.assertLess(gaps[0], self.first("Ήρθα. Πάμε."))
+        self.assertEqual(gaps[-2], self.first("Ήρθα.\nΠάμε."))
+
+    def test_new_line_stays_out_of_the_text_and_the_cache(self):
+        line, same = read("Ήρθες;\nΠάμε.")[0], read("Ήρθες; Πάμε.")[0]
+        self.assertEqual(line, "Ήρθες?")
+        self.assertEqual(tts.cache_path(line, "fast"), tts.cache_path(same, "fast"))
+        self.assertTrue(tts.should_rise(line))
+
+    def test_whole_text_and_one_by_one_pause_the_same(self):
+        text, rate = "Ήρθα. Ήρθες; Έλα!\nΠάμε\n\nΤέλος.", 1000
+        with mock.patch.object(tts, "UNKNOWN", mock.MagicMock(**{"exists.return_value": False})):
+            one_by_one = server.sentences(server.SpeakRequest(text=text))["sentences"]
+        self.assertEqual([s["text"] for s in one_by_one], ["Ήρθα.", "Ήρθες?", "Έλα!", "Πάμε", "Τέλος."])
+        tone = np.full(rate, 0.1, np.float32)
+        with mock.patch.object(tts, "make", lambda *_: (tone.copy(), rate)):
+            whole, _ = sf.read(io.BytesIO(tts.speak(read(text))))
+        silent = np.flatnonzero(np.diff(np.concatenate([[0], whole == 0, [0]])))
+        self.assertEqual([int(n) for n in silent[1::2] - silent[::2]],
+                         [int(rate * s["gap"]) for s in one_by_one[:-1]])
+
+
+class Speed(unittest.TestCase):
+    def test_model_never_hurries_but_the_audio_does(self):
+        """Above CLEAR_SPEED the model swallows the ends of words, so the rest of the speed is added afterwards."""
+        rate = 44100
+        tone = 0.1 * np.sin(2 * np.pi * 120 * np.arange(2 * rate) / rate)
+        engine = mock.MagicMock(sample_rate=rate)
+        engine.synthesize.return_value = (tone, None)
+        with mock.patch.dict(tts.engines, {"fast": engine}), mock.patch.object(tts, "GREEK_SPEED", 1.5):
+            audio, _ = tts.say_fast("Πάμε παρακάτω.")
+        asked = engine.synthesize.call_args.kwargs["speed"]
+        self.assertLessEqual(asked, 1.2)
+        self.assertAlmostEqual(len(audio) / rate, 2 * asked / 1.5, delta=0.05)
+
+
 class Words(unittest.TestCase):
     def test_file_is_usable(self):
         for word, greek in WORDS.items():
@@ -163,6 +234,10 @@ class Words(unittest.TestCase):
         for word, greek in (("lead", "λιντ"), ("PIN", "πιν"), ("RAM", "ραμ"), ("service", "σέρβις"), ("bonus", "μπόνους")):
             with self.subTest(word):
                 self.assertEqual(tts.respell(f"Το {word} εδώ", WORDS)[0], f"Το {greek} εδώ")
+
+    def test_capitals_with_a_dash(self):
+        """Straight to in_greek(), because words.json has its own USB-C and would hide a mistake here."""
+        self.assertEqual(english.in_greek("USB-C"), "γιου ες μπι σι")
 
 
 if __name__ == "__main__":

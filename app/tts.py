@@ -18,9 +18,12 @@ ROOT = Path(__file__).resolve().parent.parent
 VOICE, WORDS, UNKNOWN, CACHE = ROOT / "voice.wav", ROOT / "words.json", ROOT / "unknown_words.txt", ROOT / "cache"
 
 FAST_VOICE = "M5" # M1 to M5 are men, F1 to F5 are women. tools/try_voices.py plays them all.
-GREEK_SPEED, ENGLISH_SPEED = 1.2, 1.0  # For the fast voice. 0.7 is slow, 2.0 is very fast.
+GREEK_SPEED, ENGLISH_SPEED = 1.35, 1.0  # For the fast voice. 0.7 is slow, 2.0 is very fast.
+CLEAR_SPEED = 1.2 # Faster than this the model swallows the ends of words, so the audio is sped up afterwards.
 LOUDNESS = -15.0  # Speech level in dB. -13 is louder, -18 is quieter.
-PAUSE = 0.75      # Seconds of silence after a sentence.
+PAUSE = 0.42      # Seconds of silence after a full stop or "…".
+ASK_PAUSE = 0.75  # The same, after a question or an exclamation mark.
+LINE_PAUSE = 1.0  # The same, where the text changes line, whatever is before it.
 SHORT_PAUSE = 0.3 # The same, where a long sentence was cut at a comma.
 MAX_SENTENCE = 220
 MARGIN = 0.06     # Seconds kept around each sentence, so soft sounds are not cut.
@@ -70,6 +73,10 @@ def unload():
 
 # --- Preparing the text ---
 
+class LineEnd(str):
+    """A sentence with a new line after it. The same text as any other, only gap_after() tells them apart."""
+
+
 def prepare(text):
     """Splits text into sentences the model reads well. Also returns English words missing from words.json."""
     try:
@@ -79,11 +86,12 @@ def prepare(text):
     sentences, unknown = [], set()
     in_greek = GREEK.search(text)
     for sentence in split(greek.expand(text) if in_greek else text):
+        ends_line = isinstance(sentence, LineEnd)  # Kept here, because the changes below return plain text.
         # English sentences keep their numbers. One with only a number or a link follows the rest of the text.
         if GREEK.search(sentence) or in_greek and not ENGLISH_WORD.search(greek.LINK.sub("", sentence)):
             sentence = greek.say(sentence)
         sentence, missing = respell(sentence, words)
-        sentences.append(sentence)
+        sentences.append(LineEnd(sentence) if ends_line else sentence)
         unknown |= missing
     if unknown:
         known = set(UNKNOWN.read_text(encoding="utf-8").split()) if UNKNOWN.exists() else set()
@@ -93,14 +101,17 @@ def prepare(text):
 
 def split(text):
     sentences = []
-    for sentence in re.split(r"(?<=[.!?;…])\s+|\n+", text.strip()):
-        while len(sentence) > MAX_SENTENCE:
-            cut = sentence.rfind(", ", 0, MAX_SENTENCE) + 1 or sentence.rfind(" ", 0, MAX_SENTENCE)
-            cut = cut if cut > 0 else MAX_SENTENCE
-            sentences.append(sentence[:cut].strip())
-            sentence = sentence[cut:].strip()
-        if sentence.strip():
-            sentences.append(sentence.strip())
+    for line in re.split(r"\s*\n\s*", text.strip()):
+        if sentences:
+            sentences[-1] = LineEnd(sentences[-1])
+        for sentence in re.split(r"(?<=[.!?;…])\s+", line):
+            while len(sentence) > MAX_SENTENCE:
+                cut = sentence.rfind(", ", 0, MAX_SENTENCE) + 1 or sentence.rfind(" ", 0, MAX_SENTENCE)
+                cut = cut if cut > 0 else MAX_SENTENCE
+                sentences.append(sentence[:cut].strip())
+                sentence = sentence[cut:].strip()
+            if sentence.strip():
+                sentences.append(sentence.strip())
     return sentences
 
 
@@ -133,7 +144,7 @@ def is_cached(sentences, voice):
 
 
 def cache_path(sentence, voice):
-    sound = [FAST_VOICE, *pace(sentence)]
+    sound = [FAST_VOICE, *pace(sentence), CLEAR_SPEED]
     if voice == "ten":
         if not VOICE.exists():
             raise MissingVoice("voice.wav is missing. Put a 6-10 second clip there, or run tools/new_voice.py.")
@@ -154,7 +165,12 @@ def speak(sentences, voice="fast", again=False):
 
 def gap_after(sentence):
     """Seconds of silence to add after a sentence, on top of the margins already around it."""
-    pause = PAUSE if re.search(r'[.!?;…]["»)]*$', sentence) else SHORT_PAUSE
+    if isinstance(sentence, LineEnd):
+        pause = LINE_PAUSE
+    elif re.search(r'[!?]["»)]*$', sentence):  # The Greek ";" is already "?" here.
+        pause = ASK_PAUSE
+    else:
+        pause = PAUSE if re.search(r'[.;…]["»)]*$', sentence) else SHORT_PAUSE
     return max(pause - 2 * MARGIN, 0)
 
 
@@ -199,8 +215,11 @@ def pace(sentence):
 def say_fast(sentence):
     """Supertonic never raises a Greek question by itself, so its ending is always lifted."""
     engine, (language, speed) = engines["fast"], pace(sentence)
-    audio, _ = engine.synthesize(sentence, voice_style=engine.get_voice_style(FAST_VOICE), speed=speed, lang=language)
+    audio, _ = engine.synthesize(sentence, voice_style=engine.get_voice_style(FAST_VOICE),
+                                 speed=min(speed, CLEAR_SPEED), lang=language)
     audio, rate = np.asarray(audio, dtype=np.float32).squeeze(), engine.sample_rate
+    if speed > CLEAR_SPEED:
+        audio = pitch.faster(audio, rate, speed / CLEAR_SPEED)
     return (pitch.raise_ending(audio, rate, 4.0) if should_rise(sentence) else audio), rate
 
 

@@ -1,4 +1,4 @@
-"""Checks whether a question rises at the end, and raises it when it does not."""
+"""Checks whether a question rises at the end, and raises it when it does not. Also speeds speech up."""
 import numpy as np
 import parselmouth
 from parselmouth.praat import call
@@ -29,6 +29,12 @@ def rise(audio, rate):
     if len(tail) < 6 or len(before) < 6:
         return -99.0
     return float(np.sort(tail)[-4] - np.median(before))
+
+
+def faster(audio, rate, times):
+    """The same speech in less time, at the same pitch."""
+    sound = parselmouth.Sound(audio.astype(np.float64), rate)
+    return call(sound, "Lengthen (overlap-add)", LOWEST, HIGHEST, 1 / times).values[0].astype(np.float32)
 
 
 def raise_ending(audio, rate, height=6.0):

@@ -25,7 +25,7 @@ def dictionary():
 
 def in_greek(word):
     """Greek spelling of one English word, or None if it is not known."""
-    if word.isupper() and 2 <= len(word) <= 5:  # CEO, VAT, USB
+    if word.isalpha() and word.isupper() and 2 <= len(word) <= 5:  # CEO, VAT, USB
         return " ".join(LETTERS[letter] for letter in word)
     sounds = dictionary().get(word.lower().replace("’", "'"))
     if sounds:

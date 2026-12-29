@@ -83,7 +83,10 @@ curl http://127.0.0.1:8123/transcribe -F file=@recording.m4a
 | `words.json` | How to say an English word, in Greek letters. About 160 so far, for the ones he gets wrong by himself |
 | `terms.txt` | Names and terms the transcription should recognise |
 | `FAST_VOICE` in `app/tts.py` | Another man or woman. `tools/try_voices.py` plays all ten |
-| `GREEK_SPEED`, `ENGLISH_SPEED`, `PAUSE`, `LOUDNESS` in `app/tts.py` | How he talks |
+| `GREEK_SPEED`, `ENGLISH_SPEED`, `LOUDNESS` in `app/tts.py` | How he talks |
+| `PAUSE` in `app/tts.py` | How long he stops after a full stop |
+| `ASK_PAUSE` in `app/tts.py` | How long he stops after a question or an exclamation mark |
+| `LINE_PAUSE` in `app/tts.py` | How long he stops where the text changes line |
 | `IDLE` in `app/server.py` | How long the models wait before they leave the memory |
 
 The first two work straight away. The rest need a restart.
