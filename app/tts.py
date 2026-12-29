@@ -21,17 +21,38 @@ FAST_VOICE = "M5" # M1 to M5 are men, F1 to F5 are women. tools/try_voices.py pl
 GREEK_SPEED, ENGLISH_SPEED = 1.35, 1.0  # For the fast voice. 0.7 is slow, 2.0 is very fast.
 CLEAR_SPEED = 1.2 # Faster than this the model swallows the ends of words, so the audio is sped up afterwards.
 LOUDNESS = -15.0  # Speech level in dB. -13 is louder, -18 is quieter.
-PAUSE = 0.42      # Seconds of silence after a full stop or "…".
-ASK_PAUSE = 0.75  # The same, after a question or an exclamation mark.
+LIFT = 4.0        # Semitones a Greek yes/no question climbs at its end. For the fast voice.
+PAUSE = 0.6       # Seconds of silence after a full stop.
+COMMA_PAUSE = PAUSE  # The same, after each of the other marks.
+COLON_PAUSE = 0.42
+DOTS_PAUSE = 0.42
+QUESTION_PAUSE = 0.75
+EXCLAMATION_PAUSE = 0.75
 LINE_PAUSE = 1.0  # The same, where the text changes line, whatever is before it.
-SHORT_PAUSE = 0.3 # The same, where a long sentence was cut at a comma.
+SHORT_PAUSE = 0.3 # The same, where a long sentence without commas was cut between two words.
 MAX_SENTENCE = 220
 MARGIN = 0.06     # Seconds kept around each sentence, so soft sounds are not cut.
 
 GREEK = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]")
 ENGLISH_WORD = re.compile(r"[A-Za-z]+(?:['’-][A-Za-z]+)*")
 ENGLISH_PHRASE = re.compile(rf"{ENGLISH_WORD.pattern}(?:,? {ENGLISH_WORD.pattern}){{3,}}")
+INSIDE_PAUSE = re.compile(r'(?<=[,:])\s+|(?<=[,:]["»)])\s+')  # Needs a space, so 1,000 and 15:30 stay whole.
+LAST_MARK = re.compile(r'(\.{3}|[.,:;…!?])["»)]*$')
 QUESTION_WORD = re.compile(r"(?<!\w)(τι|ποι\w+|πόσ\w+|πού|πώς|πότε|γιατί)(?!\w)", re.I)
+
+# What the "Edit voice" panel of the page can change while the server runs. The values above are where it starts.
+TUNABLE = {"voice": "FAST_VOICE", "greek_speed": "GREEK_SPEED", "english_speed": "ENGLISH_SPEED", "loudness": "LOUDNESS",
+           "lift": "LIFT", "comma": "COMMA_PAUSE", "stop": "PAUSE", "dots": "DOTS_PAUSE", "colon": "COLON_PAUSE",
+           "question": "QUESTION_PAUSE", "exclamation": "EXCLAMATION_PAUSE", "line": "LINE_PAUSE"}
+
+
+def tuned():
+    return {name: globals()[constant] for name, constant in TUNABLE.items()}
+
+
+def tune(values):
+    globals().update({TUNABLE[name]: value for name, value in values.items()})
+
 
 engines = {}  # The voices in memory now.
 last_used = 0.0
@@ -138,50 +159,90 @@ def respell(sentence, words):
 
 
 # --- Making the audio ---
+# What the model says is saved as it came out. Pauses, extra speed, the tone of questions and loudness are added every time,
+# so changing them is quick and keeps the same take.
 
 def is_cached(sentences, voice):
-    return all(cache_path(sentence, voice).exists() for sentence in sentences)
+    return all(cache_path(sentence, part, voice).exists() for sentence in sentences for part in parts_of(sentence))
 
 
-def cache_path(sentence, voice):
-    sound = [FAST_VOICE, *pace(sentence), CLEAR_SPEED]
+def parts_of(sentence):
+    """The parts between commas and colons. Each is said by itself, because the models hardly stop there."""
+    return [part for part in INSIDE_PAUSE.split(sentence) if re.search(r"\w", part)] or [sentence]
+
+
+def cache_path(sentence, part, voice):
     if voice == "ten":
         if not VOICE.exists():
             raise MissingVoice("voice.wav is missing. Put a 6-10 second clip there, or run tools/new_voice.py.")
-        sound = hashlib.sha256(VOICE.read_bytes()).hexdigest()
-    return CACHE / f"{hashlib.sha256(json.dumps([sound, sentence]).encode()).hexdigest()}.wav"
+        key = [hashlib.sha256(VOICE.read_bytes()).hexdigest(), part]
+        if climbs(sentence, part) != should_rise(part):
+            key.append(climbs(sentence, part))
+    else:
+        language, speed = pace(sentence)
+        key = ["as it came out", FAST_VOICE, language, min(speed, CLEAR_SPEED), part]
+    return CACHE / f"{hashlib.sha256(json.dumps(key).encode()).hexdigest()}.wav"
+
+
+def climbs(sentence, part):
+    """If this part is the end of a question that has to rise."""
+    return should_rise(sentence) and part == parts_of(sentence)[-1]
 
 
 def speak(sentences, voice="fast", again=False):
     """One WAV with all the sentences. Each is made once and reused, unless a new take is asked for."""
-    parts = []
+    audio = []
     for sentence in sentences:
-        audio, rate = make(sentence, voice, again)
-        parts += [level(trim(audio, rate), rate), np.zeros(int(rate * gap_after(sentence)), np.float32)]
+        sound, rate = make(sentence, voice, again)
+        audio += [level(trim(sound, rate), rate), silence(sentence, rate)]
     buffer = io.BytesIO()
-    sf.write(buffer, np.concatenate(parts[:-1]), rate, format="WAV", subtype="PCM_16")
+    sf.write(buffer, np.concatenate(audio[:-1]), rate, format="WAV", subtype="PCM_16")
     return buffer.getvalue()
 
 
-def gap_after(sentence):
-    """Seconds of silence to add after a sentence, on top of the margins already around it."""
-    if isinstance(sentence, LineEnd):
+def silence(text, rate):
+    return np.zeros(int(rate * gap_after(text)), np.float32)
+
+
+def gap_after(text):
+    """Seconds of silence to add after a sentence or a part of it, on top of the margins already around it."""
+    mark = LAST_MARK.search(text)
+    if isinstance(text, LineEnd):
         pause = LINE_PAUSE
-    elif re.search(r'[!?]["»)]*$', sentence):  # The Greek ";" is already "?" here.
-        pause = ASK_PAUSE
-    else:
-        pause = PAUSE if re.search(r'[.;…]["»)]*$', sentence) else SHORT_PAUSE
+    elif not mark:
+        pause = SHORT_PAUSE
+    else:  # The Greek ";" is already "?" here, so a ";" that is left is English.
+        pause = {",": COMMA_PAUSE, ":": COLON_PAUSE, "?": QUESTION_PAUSE, "!": EXCLAMATION_PAUSE,
+                 "…": DOTS_PAUSE, "...": DOTS_PAUSE}.get(mark[1], PAUSE)
     return max(pause - 2 * MARGIN, 0)
 
 
 def make(sentence, voice, again=False):
+    """A sentence, put together from its parts."""
+    parts, audio, speed = parts_of(sentence), [], pace(sentence)[1]
+    for part in parts:
+        sound, rate = say(sentence, part, voice, again)
+        if voice == "fast" and speed > CLEAR_SPEED:
+            sound = pitch.faster(sound, rate, speed / CLEAR_SPEED)
+        audio += [trim(sound, rate) if len(parts) > 1 else sound, silence(part, rate)]
+    audio = np.concatenate(audio[:-1])
+    if should_rise(sentence):
+        if voice == "fast":  # Supertonic never raises a Greek question by itself.
+            audio = pitch.raise_ending(audio, rate, LIFT) if LIFT else audio
+        elif pitch.rise(audio, rate) < 3.0:
+            audio = pitch.raise_ending(audio, rate)
+    return audio, rate
+
+
+def say(sentence, part, voice, again=False):
+    """One part as the model says it, from the saved audio when there is some."""
     global last_used
-    path = cache_path(sentence, voice)
+    path = cache_path(sentence, part, voice)
     if again or not path.exists():
         load(voice)
         CACHE.mkdir(exist_ok=True)
         unfinished = path.with_name(f"{path.stem}.{time.time_ns()}.part")
-        audio, rate = (say_ten if voice == "ten" else say_fast)(sentence)
+        audio, rate = say_ten(part, climbs(sentence, part)) if voice == "ten" else say_fast(part, *pace(sentence))
         sf.write(unfinished, audio, rate, format="WAV", subtype="FLOAT")
         unfinished.replace(path)
         last_used = time.time()
@@ -212,33 +273,26 @@ def pace(sentence):
     return ("el", GREEK_SPEED) if GREEK.search(sentence) else ("en", ENGLISH_SPEED)
 
 
-def say_fast(sentence):
-    """Supertonic never raises a Greek question by itself, so its ending is always lifted."""
-    engine, (language, speed) = engines["fast"], pace(sentence)
-    audio, _ = engine.synthesize(sentence, voice_style=engine.get_voice_style(FAST_VOICE),
+def say_fast(text, language, speed):
+    engine = engines["fast"]
+    audio, _ = engine.synthesize(text, voice_style=engine.get_voice_style(FAST_VOICE),
                                  speed=min(speed, CLEAR_SPEED), lang=language)
-    audio, rate = np.asarray(audio, dtype=np.float32).squeeze(), engine.sample_rate
-    if speed > CLEAR_SPEED:
-        audio = pitch.faster(audio, rate, speed / CLEAR_SPEED)
-    return (pitch.raise_ending(audio, rate, 4.0) if should_rise(sentence) else audio), rate
+    return np.asarray(audio, dtype=np.float32).squeeze(), engine.sample_rate
 
 
-def say_ten(sentence):
-    """VoxCPM2 sometimes raises a question by itself, so it gets three tries before its ending is lifted."""
+def say_ten(text, climbing):
+    """VoxCPM2 sometimes raises a question by itself, so it gets three tries."""
     engine = engines["ten"]
     rate = engine.tts_model.sample_rate
 
     def take():
-        audio = engine.generate(text=sentence, inference_timesteps=10, reference_wav_path=str(VOICE))
+        audio = engine.generate(text=text, inference_timesteps=10, reference_wav_path=str(VOICE))
         return np.asarray(audio, dtype=np.float32).squeeze()
 
     takes = [take()]
-    if not should_rise(sentence):
-        return takes[0], rate
-    while pitch.rise(takes[-1], rate) < 3.0 and len(takes) < 3:
+    while climbing and pitch.rise(takes[-1], rate) < 3.0 and len(takes) < 3:
         takes.append(take())
-    best = max(takes, key=lambda audio: pitch.rise(audio, rate))
-    return (best if pitch.rise(best, rate) >= 3.0 else pitch.raise_ending(best, rate)), rate
+    return (max(takes, key=lambda audio: pitch.rise(audio, rate)) if climbing else takes[0]), rate
 
 
 def level(audio, rate):

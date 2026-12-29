@@ -74,6 +74,7 @@ curl http://127.0.0.1:8123/transcribe -F file=@recording.m4a
 |---|---|
 | `/speak` with `"again": true` | Makes a sentence again, when the saved one came out badly |
 | `/speak` with `"voice": "ten"` | Uses number ten |
+| `PUT /settings` with `{"comma": 0.6}` | The same as "Edit voice". `GET /settings` shows all the names |
 | `/transcribe` with `-F model=turbo` | Uses the smaller Whisper: faster, a few more mistakes |
 
 ## Make it yours
@@ -82,14 +83,12 @@ curl http://127.0.0.1:8123/transcribe -F file=@recording.m4a
 |---|---|
 | `words.json` | How to say an English word, in Greek letters. About 160 so far, for the ones he gets wrong by himself |
 | `terms.txt` | Names and terms the transcription should recognise |
-| `FAST_VOICE` in `app/tts.py` | Another man or woman. `tools/try_voices.py` plays all ten |
-| `GREEK_SPEED`, `ENGLISH_SPEED`, `LOUDNESS` in `app/tts.py` | How he talks |
-| `PAUSE` in `app/tts.py` | How long he stops after a full stop |
-| `ASK_PAUSE` in `app/tts.py` | How long he stops after a question or an exclamation mark |
-| `LINE_PAUSE` in `app/tts.py` | How long he stops where the text changes line |
+| "Edit voice" on the page | How long he stops at each punctuation mark, who speaks, how fast, how loud, and how much questions rise |
 | `IDLE` in `app/server.py` | How long the models wait before they leave the memory |
 
-The first two work straight away. The rest need a restart.
+The first three work straight away. The last one needs a restart.
+
+"Edit voice" changes the voice for every project that uses the server. It keeps your changes in `settings.json`: press Reset, or delete the file and restart, to go back to the values in `app/tts.py`. Number ten follows only the pauses and the loudness.
 
 English words he could not spell by himself are collected in `unknown_words.txt`.
 
@@ -126,9 +125,9 @@ He lives in `voice.wav`. Don't like him? `tools/new_voice.py` invents someone el
 - [VoxCPM2](https://github.com/OpenBMB/VoxCPM), which is number ten
 - [Praat](https://www.praat.org), through [Parselmouth](https://github.com/YannickJadoul/Parselmouth), which lifts the questions
 - [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict), which knows how English words sound
-- [Lobster](https://github.com/impallari/The-Lobster-Font), the font of the title
+- The Apple [DESIGN.md](https://github.com/VoltAgent/awesome-design-md/tree/main/design-md/apple) by VoltAgent, for the look of the page
 - [STOMA](https://github.com/aangelakis/STOMA), the Greek recordings that got me here, even though none of them are in the final voice
 
 ## Licence
 
-My code is [MIT](LICENSE). The parts it uses have their own: the Supertonic 3 model is OpenRAIL-M, which has rules on what you may use it for, Parselmouth is GPL-3, the dictionary's licence is in `app/cmudict-LICENSE.txt`, and the Lobster font's (OFL) is in `app/lobster-LICENSE.txt`.
+My code is [MIT](LICENSE). The parts it uses have their own: the Supertonic 3 model is OpenRAIL-M, which has rules on what you may use it for, Parselmouth is GPL-3, and the dictionary's licence is in `app/cmudict-LICENSE.txt`.

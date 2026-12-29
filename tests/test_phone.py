@@ -27,7 +27,7 @@ class Phone(unittest.TestCase):
         self.assertEqual(self.get("127.0.0.1").status_code, 200)
 
     def test_other_devices_are_asked_for_it(self):
-        for path in ("/", "/docs", "/openapi.json", "/lobster.ttf", "/speak"):
+        for path in ("/", "/docs", "/openapi.json", "/speak"):
             with self.subTest(path):
                 reply = self.get("192.168.1.20", path)
                 self.assertEqual(reply.status_code, 401)

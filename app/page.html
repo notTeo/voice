@@ -5,94 +5,257 @@
 <title>The Greek Open TTS API</title>
 <link rel="icon" href="data:,">
 <style>
-/* Black and white only. Lobster comes with the project and the rest is on every Mac, so nothing is fetched from the internet. */
-@font-face{font-family:Lobster;src:url(/lobster.ttf)}
-:root{color-scheme:light dark;--ink:#000;--paper:#fff}
-@media (prefers-color-scheme:dark){:root{--ink:#fff;--paper:#000}}
+/* Apple's look, from the "apple" DESIGN.md in github.com/VoltAgent/awesome-design-md: full-width tiles, one blue for everything
+   you can press, no shadows. The font is the system's own (San Francisco on Apple devices), so nothing is fetched from the internet. */
+:root{color-scheme:light dark;--ink:#1d1d1f;--soft:#6e6e73;--line:#d2d2d7;--tile:#fff;--stage:#f5f5f7;--chip:#fff;--bar:#c7c7cc;--blue:#06c;--link:#06c;--focus:#0071e3}
+.dark{color-scheme:dark;--ink:#fff;--soft:#a1a1a6;--line:#48484a;--tile:#272729;--stage:#000;--chip:#1d1d1f;--bar:#48484a;--link:#2997ff;--focus:#2997ff}
+@media (prefers-color-scheme:dark){
+  :root{--ink:#fff;--soft:#a1a1a6;--line:#48484a;--tile:#000;--stage:#1d1d1f;--chip:#2a2a2c;--bar:#545456;--link:#2997ff;--focus:#2997ff}
+}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{font:19px/1.5 Baskerville,Palatino,Georgia,serif;max-width:680px;margin:0 auto;padding:48px 20px 80px;color:var(--ink);background:var(--paper)}
-h1{font:400 clamp(38px,9vw,64px)/1.15 Lobster,"Snell Roundhand",Baskerville,serif;margin:0 0 8px}
+html{background:var(--tile);-webkit-text-size-adjust:100%;scroll-padding-top:52px}
+body{margin:0;font:17px/1.47 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.022em;color:var(--ink)}
+nav{position:sticky;top:0;z-index:1;height:52px;padding:0 22px;background:color-mix(in srgb,var(--stage) 80%,#0000);
+  -webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px)}
+nav div{display:flex;align-items:center;gap:28px;max-width:980px;height:100%;margin:auto}
+nav b{margin-right:auto;font-size:21px;font-weight:600;letter-spacing:.011em}
+nav a{padding:12px 0;font-size:14px;letter-spacing:-.016em;color:var(--ink);text-decoration:none}
+.tile{padding:80px 22px;color:var(--ink);background:var(--tile)}
+.tile>*{max-width:980px;margin-inline:auto}
+h1,h2,.lead{text-align:center;text-wrap:balance}
+h1{font-size:56px;font-weight:600;line-height:1.07;letter-spacing:-.015em;margin-block:0 10px}
 h1 span{white-space:nowrap}
-h2{font-size:28px;line-height:1.2;margin:48px 0 16px;padding-top:16px;border-top:3px double}
-textarea,button,select,.button{font:inherit;color:inherit;background:var(--paper);border:1px solid var(--ink);border-radius:3px}
-textarea{display:block;width:100%;min-height:132px;padding:12px;resize:none;field-sizing:content}
-button,.button{position:relative;display:inline-block;text-decoration:none;padding:7px 18px;font-weight:600;cursor:pointer}
-button,button.quiet:hover,.button:hover{background:var(--ink);color:var(--paper)}
-button.quiet,button:hover{background:var(--paper);color:var(--ink)}
-button:disabled,.button:has(:disabled){background:var(--paper);color:var(--ink);cursor:default}
-button:disabled,.button:has(:disabled),select:disabled{border-style:dashed;opacity:1}
-select{appearance:none;padding:6px 36px 6px 12px;background:linear-gradient(45deg,#0000 50%,var(--ink) 50%) right 18px center/6px 6px no-repeat,
-  linear-gradient(-45deg,#0000 50%,var(--ink) 50%) right 12px center/6px 6px no-repeat,var(--paper)}
-:focus-visible,.button:focus-within{outline:2px solid var(--ink);outline-offset:3px}
-.row{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:16px 0}
-input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
-input[type=checkbox]{appearance:none;width:16px;height:16px;margin:0 6px 0 0;border:1px solid var(--ink);border-radius:2px;vertical-align:-2px}
-input[type=checkbox]:checked{background:var(--ink);box-shadow:inset 0 0 0 3px var(--paper)}
-input[type=range]{appearance:none;flex:1;min-width:80px;height:20px;margin:0;background:linear-gradient(var(--ink),var(--ink)) center/100% 1px no-repeat}
-input[type=range]::-webkit-slider-thumb{appearance:none;width:8px;height:20px;border-radius:2px;background:var(--ink)}
-input[type=range]::-moz-range-thumb{width:8px;height:20px;border:0;border-radius:2px;background:var(--ink)}
-output{display:block;margin-top:12px;white-space:pre-wrap}
-#written{font-size:23px;min-height:3em}
-#written .draft{font-style:italic}
-</style>
-<h1>The Greek Open <span>TTS API</span></h1>
-<p>Greek and English, mixed the way Greeks actually talk.</p>
+h2{font-size:40px;font-weight:600;line-height:1.1;letter-spacing:-.01em;margin-block:0 10px}
+.lead{font-size:28px;line-height:1.2;letter-spacing:.007em;margin-block:0 48px}
+h2+.lead{font-size:21px}
 
-<h2>Text to speech</h2>
-<textarea id="text" aria-label="Text to read" rows="4">Το meeting πήγε καλά, αλλά το deadline είναι την Παρασκευή.</textarea>
-<p class="row">
-  <button id="speak">Speak</button>
-  <button id="again" class="quiet">Say it again</button>
-  <label><input type="checkbox" id="ten"> Voice 10, much slower</label>
-</p>
-<output id="status"></output>
-<div id="replay" class="row" hidden>
-  <button id="play" class="quiet">Play</button>
-  <input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="Position in the recording">
-  <span id="clock"></span>
-  <a id="save" class="button" download="voice.wav">Save</a>
+/* The stage: what is said on top, how it sounds under it, what you can do at the bottom. */
+.stage{padding:40px;background:var(--stage);border-radius:18px}
+textarea,#written{display:block;width:100%;min-height:2.6em;font:600 34px/1.3 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.011em}
+textarea{max-height:50vh;padding:0;resize:none;field-sizing:content;color:inherit;background:none;border:0;outline:0}
+.stage:has(textarea:focus-visible){outline:2px solid var(--focus)}
+#written{white-space:pre-wrap;overflow-wrap:anywhere}
+#written:empty::before{content:"What you say is written here.";color:var(--soft)}
+#written .draft{font-style:italic;color:var(--soft)}
+.wave{position:relative;height:96px;margin-block:32px;border-radius:8px}
+.wave canvas{display:block;width:100%;height:100%;color:var(--link)}
+.wave input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.wave input:disabled{pointer-events:none}
+.wave:has(:focus-visible){outline:2px solid var(--focus);outline-offset:6px}
+.bar,.under,fieldset{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.bar fieldset{margin-right:auto}
+.under{justify-content:center;min-height:44px;margin-top:20px;color:var(--soft)}
+#replay{display:flex;align-items:center;gap:16px}
+#clock{font-variant-numeric:tabular-nums}
+output:empty:not(#written){display:none}
+
+/* Edit voice */
+#editor{margin-top:32px;padding-top:32px;border-top:1px solid var(--line)}
+#editor h3{margin:0 0 16px;font-size:21px;font-weight:600;line-height:1.19;letter-spacing:.011em}
+#editor fieldset{display:block}
+#editor fieldset+fieldset{margin-top:40px}
+#editor label:has(:disabled){opacity:.45;cursor:default}
+#voices{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.sliders{display:grid;grid-template-columns:1fr 1fr;gap:4px 48px}
+.slider{display:grid;grid-template-columns:auto 1fr auto;align-items:center;column-gap:16px;min-height:60px}
+.slider b{display:grid;place-items:center;width:44px;height:44px;font-size:28px;font-weight:600;line-height:1;background:var(--chip);border-radius:8px}
+.slider span{grid-column:2;font-size:14px;letter-spacing:-.016em}
+.slider output{font-size:14px;font-variant-numeric:tabular-nums;color:var(--soft)}
+.slider input{grid-column:2/4;width:100%}
+.slider b{grid-row:1/3}
+.slider:not(:has(b)){grid-template-columns:1fr auto}
+.slider:not(:has(b)) span{grid-column:1}
+.slider:not(:has(b)) input{grid-column:1/3}
+.slider input{appearance:none;height:24px;margin:0;cursor:pointer;border-radius:99px;
+  background:linear-gradient(to right,var(--link) var(--at),var(--bar) var(--at)) center/100% 4px no-repeat}
+.slider input::-webkit-slider-thumb{appearance:none;width:20px;height:20px;background:#fff;border:1px solid #0003;border-radius:50%}
+.slider input::-moz-range-thumb{width:18px;height:18px;background:#fff;border:1px solid #0003;border-radius:50%}
+.finish{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;margin-top:32px}
+.finish label{display:flex;align-items:center;gap:8px;min-height:44px;margin-right:auto}
+.finish input{width:18px;height:18px;margin:0;accent-color:var(--blue)}
+
+button,.button{position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:9px 22px;font:inherit;letter-spacing:inherit;
+  color:var(--link);background:none;border:1px solid var(--link);border-radius:99px;text-decoration:none;white-space:nowrap;cursor:pointer;transition:transform .15s}
+.main{min-width:120px;min-height:48px;padding:9px 28px;font-size:18px;color:#fff;background:var(--blue);border-color:var(--blue)}
+button:active,.button:active{transform:scale(.95)}
+button:disabled,.button:has(:disabled){color:var(--soft);background:none;border-color:var(--line);transform:none;cursor:default}
+#play{width:44px;padding:0;color:var(--ink);background:color-mix(in srgb,var(--bar) 50%,#0000);border:0}
+#play svg{width:18px;fill:currentColor}
+.dark:has(#written:empty) #copy{display:none}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+fieldset{gap:8px;min-width:0;margin:0;padding:0;border:0}
+.chip{position:relative;display:flex;align-items:center;min-height:44px;padding:9px 16px;font-size:14px;letter-spacing:-.016em;background:var(--chip);border-radius:99px;box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}
+.chip input{position:absolute;opacity:0}
+.chip:has(:checked){box-shadow:inset 0 0 0 2px var(--focus)}
+fieldset:disabled .chip{color:var(--soft);cursor:default}
+:focus-visible,.button:focus-within,.chip:has(:focus-visible){outline:2px solid var(--focus);outline-offset:2px}
+
+@media (max-width:1068px){h1{font-size:40px}h2{font-size:34px}.lead{font-size:24px}textarea,#written{font-size:28px}}
+@media (max-width:735px){
+  .tile{padding:48px 16px}.stage{padding:24px}.lead{margin-bottom:32px}
+  h1{font-size:34px}h2{font-size:28px}.lead,h2+.lead{font-size:19px}textarea,#written{font-size:24px}
+  nav{padding:0 16px}nav div{gap:20px}nav b{font-size:17px}
+  .wave{height:72px;margin-block:24px}
+  .sliders{grid-template-columns:1fr}
+  .bar>*{flex:1 1 auto}.bar fieldset{flex-basis:100%}.chip{flex:1 1 auto;justify-content:center}
+}
+@media (prefers-reduced-motion:reduce){button,.button{transition:none}}
+</style>
+<nav aria-label="Page"><div>
+  <b>Greek Open TTS</b>
+  <a href="#speech">Speak</a>
+  <a href="#listening">Listen</a>
+  <a href="/docs">API</a>
+</div></nav>
+
+<section class="tile" id="speech">
+<h1>The Greek Open <span>TTS API</span></h1>
+<p class="lead">Greek and English, mixed the way Greeks actually talk.</p>
+<div class="stage">
+  <textarea id="text" aria-label="Text to read" rows="3">Το meeting πήγε καλά, αλλά το deadline είναι την Παρασκευή.</textarea>
+  <div class="wave">
+    <canvas id="voice"></canvas>
+    <input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="Position in the recording" disabled>
+  </div>
+  <div class="bar">
+    <fieldset aria-label="Voice">
+      <label class="chip"><input type="radio" name="voice" checked>Fast voice</label>
+      <label class="chip"><input type="radio" name="voice" id="ten">Voice 10, much slower</label>
+    </fieldset>
+    <button id="edit" aria-expanded="false" aria-controls="editor">Edit voice</button>
+    <button id="again">Say it again</button>
+    <button id="speak" class="main">Speak</button>
+  </div>
+  <div id="editor" hidden>
+    <fieldset>
+      <h3>How long he stops</h3>
+      <div class="sliders" id="pauses"></div>
+    </fieldset>
+    <fieldset id="fastOnly">
+      <h3>How he sounds</h3>
+      <div id="voices" role="radiogroup" aria-label="Who speaks"></div>
+      <div class="sliders" id="sounds"></div>
+    </fieldset>
+    <div class="finish">
+      <label><input type="checkbox" id="live" checked>Play after every change</label>
+      <button id="reset">Reset</button>
+    </div>
+  </div>
+</div>
+<div class="under">
+  <output id="status"></output>
+  <div id="replay" hidden>
+    <button id="play" aria-label="Play"><svg viewBox="0 0 18 18" aria-hidden="true"><path d=""/></svg></button>
+    <span id="clock"></span>
+    <a id="save" class="button" download="voice.wav">Save</a>
+  </div>
 </div>
 <audio id="player"></audio>
+</section>
 
+<section class="tile dark" id="listening">
 <h2>Speech to text</h2>
-<p class="row">
-  <button id="record">Record</button>
-  <button id="copy" class="quiet">Copy</button>
-  <label class="button">Choose a file<input type="file" id="file" accept="audio/*,video/*"></label>
-</p>
-<p><label>Show the text <select id="mode">
-  <option value="words">word by word</option>
-  <option value="whole">all at once, every time you pause</option>
-</select></label></p>
-<output id="heard"></output>
-<output id="written"></output>
+<p class="lead">Talk, or choose a recording.</p>
+<div class="stage">
+  <output id="written"></output>
+  <div class="wave"><canvas id="mic"></canvas></div>
+  <div class="bar">
+    <fieldset id="mode" aria-label="Show the text">
+      <label class="chip"><input type="radio" name="mode" value="words" checked>Word by word</label>
+      <label class="chip"><input type="radio" name="mode" value="whole">All at once, when you pause</label>
+    </fieldset>
+    <label class="button">Choose a file<input type="file" id="file" accept="audio/*,video/*"></label>
+    <button id="record" class="main">Record</button>
+  </div>
+</div>
+<div class="under">
+  <output id="heard"></output>
+  <button id="copy">Copy</button>
+</div>
+</section>
 
 <script>
 const $ = id => document.getElementById(id)
 
-async function ask(path, body) {
+async function ask(path, body, method = 'POST') {
   const json = !(body instanceof FormData)
-  const reply = await fetch(path, {method: 'POST', body: json ? JSON.stringify(body) : body,
+  const reply = await fetch(path, {method, body: json ? JSON.stringify(body) : body,
     headers: json ? {'Content-Type': 'application/json'} : {}})
   if (reply.ok) return reply
   const problem = await reply.json().catch(() => ({}))
   throw Error(typeof problem.detail == 'string' ? problem.detail : `Error ${reply.status}. Check the terminal.`)
 }
 
+// --- Waveforms: the loudness of the sound, as bars ---
+
+/** Loudness, 100 times a second. */
+function loudness(buffer) {
+  const data = buffer.getChannelData(0), step = Math.round(buffer.sampleRate / 100), all = []
+  for (let at = 0; at < data.length; at += step) {
+    let sum = 0, end = Math.min(at + step, data.length)
+    for (let i = at; i < end; i++) sum += data[i] * data[i]
+    all.push(Math.sqrt(sum / (end - at)))
+  }
+  return all
+}
+
+/** Bars on a canvas. heights(n) gives n numbers from 0 to 1, played() how much is behind us, moving() if it has to keep drawing. */
+function waveform(canvas, {heights, played, moving}) {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)'), pen = canvas.getContext('2d')
+  let shown = [], frame = 0
+  const draw = () => {
+    frame = 0
+    const wide = canvas.clientWidth, high = canvas.clientHeight, n = Math.floor((wide + 3) / 6), dense = devicePixelRatio
+    if (canvas.width != Math.round(wide * dense) || canvas.height != Math.round(high * dense)) {
+      canvas.width = Math.round(wide * dense); canvas.height = Math.round(high * dense)
+    }
+    pen.setTransform(dense, 0, 0, dense, 0, 0); pen.clearRect(0, 0, wide, high)
+    const style = getComputedStyle(canvas), past = style.color, ahead = style.getPropertyValue('--bar'), reached = played() * n
+    let settling = false
+    shown = heights(n).map((goal, i) => {
+      const from = shown[i] ?? 0, now = calm.matches || Math.abs(goal - from) < 0.005 ? goal : from + (goal - from) * 0.25
+      if (now != goal) settling = true
+      const tall = Math.max(3, now * high)
+      pen.fillStyle = i < reached ? past : ahead
+      pen.beginPath(); pen.roundRect(i * 6, (high - tall) / 2, 3, tall, 1.5); pen.fill()
+      return now
+    })
+    if (settling || moving()) again()
+  }
+  const again = () => { frame ||= requestAnimationFrame(draw) }
+  new ResizeObserver(again).observe(canvas)
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', again)
+  return again
+}
+
+/** Squeezes a whole recording into n bars. */
+function squeeze(all, n) {
+  if (!all.length) return Array(n).fill(0)
+  const bars = Array.from({length: n}, (_, i) => {
+    const from = Math.floor(i * all.length / n), part = all.slice(from, Math.max(from + 1, Math.floor((i + 1) * all.length / n)))
+    return part.reduce((a, b) => a + b, 0) / part.length
+  })
+  const top = Math.max(...bars, 0.001)
+  return bars.map(x => x / top)
+}
+
 // --- Text to speech: plays each sentence as soon as it is ready ---
 
-let speaking = null
+let speaking = null, sounds = []  // sounds: the loudness of what is on the stage
 
 async function speak(again) {
   if (speaking) { speaking.stop(); return }
   const text = $('text').value, voice = $('ten').checked ? 'ten' : 'fast', sound = new AudioContext()
-  const run = speaking = {stopped: false, stop() { this.stopped = true; sound.close(); done('Stopped') }}
+  const run = speaking = {stopped: false, sound, parts: [], stop() { this.stopped = true; sound.close(); done('Stopped') }}
   const done = message => {
     if (speaking == run) speaking = null
     $('speak').textContent = 'Speak'; $('again').disabled = false; $('status').textContent = message
+    if (run.whole) sounds = run.whole
+    drawVoice()
   }
-  $('speak').textContent = 'Stop'; $('again').disabled = true; $('player').pause(); $('replay').hidden = true
+  $('speak').textContent = 'Stop'; $('again').disabled = true; $('player').pause(); $('replay').hidden = $('seek').disabled = true
+  sounds = []; drawVoice()
   $('status').textContent = 'Making the first sentence. It takes longer if he was asleep.'
   try {
     const plan = await (await ask('/sentences', {text})).json()
@@ -106,13 +269,18 @@ async function speak(again) {
       const start = Math.max(sound.currentTime + 0.05, next)
       clip.start(start)
       next = start + clip.buffer.duration + sentence.gap
+      run.parts.push({start, length: next - start})
+      sounds = [...sounds, ...loudness(clip.buffer), ...Array(Math.round(sentence.gap * 100)).fill(0)]
+      drawVoice()
       $('status').textContent = `${++count} of ${plan.sentences.length} sentences ready`
     }
     // Everything is saved by now, so the whole recording comes at once, for replaying.
     const whole = await (await ask('/speak', {text, voice})).blob()
+    const heard = loudness(await sound.decodeAudioData(await whole.arrayBuffer()))
     if (run.stopped) return
+    run.whole = heard
     URL.revokeObjectURL($('player').src)
-    $('player').src = $('save').href = URL.createObjectURL(whole); $('replay').hidden = false
+    $('player').src = $('save').href = URL.createObjectURL(whole); $('replay').hidden = $('seek').disabled = false
     setTimeout(() => { if (!run.stopped) { sound.close(); done(unknown(plan)) } }, Math.max(next - sound.currentTime, 0) * 1000)
   } catch (error) { if (!run.stopped) { sound.close(); done(error.message) } }
 }
@@ -121,15 +289,109 @@ $('speak').onclick = () => speak(false)
 $('again').onclick = () => speak(true)
 
 const player = $('player'), minutes = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+/** How much of the stage's sound has been heard, from 0 to 1. */
+function voicePlayed() {
+  if (speaking) {
+    const now = speaking.sound.currentTime, all = speaking.parts.reduce((n, p) => n + p.length, 0)
+    return all && speaking.parts.reduce((n, p) => n + Math.min(Math.max(now - p.start, 0), p.length), 0) / all
+  }
+  return $('replay').hidden ? 0 : player.currentTime / (player.duration || 1)
+}
+const drawVoice = waveform($('voice'), {heights: n => squeeze(sounds, n), played: voicePlayed, moving: () => speaking || !player.paused})
 const drawPlayer = () => {
   const length = player.duration || 0
-  $('play').textContent = player.paused ? 'Play' : 'Pause'
+  $('play').ariaLabel = player.paused ? 'Play' : 'Pause'
+  $('play').querySelector('path').setAttribute('d', player.paused ? 'M5 2.5v13l11-6.5z' : 'M4 3h3.5v12H4zM10.5 3H14v12h-3.5z')
+  $('seek').ariaValueText = `${minutes(player.currentTime)} of ${minutes(length)}`
+  drawVoice()
   $('seek').max = length || 1; $('seek').value = player.currentTime
   $('clock').textContent = `${minutes(player.currentTime)} / ${minutes(length)}`
 }
 for (const event of ['loadedmetadata', 'timeupdate', 'play', 'pause', 'ended']) player.addEventListener(event, drawPlayer)
-$('play').onclick = () => player.paused ? player.play() : player.pause()
-$('seek').oninput = () => { player.currentTime = $('seek').value }
+$('play').onclick = () => { speaking?.stop(); $('status').textContent = ''; player.paused ? player.play() : player.pause() }
+$('seek').oninput = () => { speaking?.stop(); $('status').textContent = ''; player.currentTime = $('seek').value }
+
+// --- Edit voice: every change is saved on the server, and heard at once ---
+
+const seconds = x => x.toFixed(2) + ' s', times = x => x.toFixed(2) + '×'
+const SLIDERS = {
+  pauses: [['comma', ',', 'Comma', 0.1, 2, 0.01, seconds], ['stop', '.', 'Full stop', 0.1, 2, 0.01, seconds],
+    ['question', ';', 'Question mark', 0.1, 2, 0.01, seconds], ['exclamation', '!', 'Exclamation mark', 0.1, 2, 0.01, seconds],
+    ['colon', ':', 'Colon', 0.1, 2, 0.01, seconds], ['dots', '…', 'Dots', 0.1, 2, 0.01, seconds],
+    ['line', '↵', 'New line', 0.1, 3, 0.01, seconds]],
+  sounds: [['greek_speed', '', 'Speed in Greek', 0.7, 2, 0.05, times], ['english_speed', '', 'Speed in English', 0.7, 2, 0.05, times],
+    ['lift', '', 'How much questions rise', 0, 10, 0.5, x => x ? x + ' semitones' : 'Off'],
+    ['loudness', '', 'Loudness', -30, -8, 1, x => x + ' dB']],
+}
+const knobs = {}  // One function for each setting, that shows its value.
+let factory = {}, saving = Promise.resolve(), changes = 0
+
+for (const [place, sliders] of Object.entries(SLIDERS)) for (const [name, mark, title, min, max, step, words] of sliders) {
+  const label = document.createElement('label'), input = document.createElement('input'), value = document.createElement('output')
+  label.className = 'slider'
+  if (mark) label.append(Object.assign(document.createElement('b'), {textContent: mark, ariaHidden: 'true'}))
+  Object.assign(input, {type: 'range', min, max, step})
+  const draw = () => {
+    value.textContent = input.ariaValueText = words(+input.value)
+    input.style.setProperty('--at', `${(input.value - min) / (max - min) * 100}%`)
+  }
+  label.append(Object.assign(document.createElement('span'), {textContent: title}), value, input)
+  $(place).append(label)
+  input.oninput = draw
+  input.onchange = () => change({[name]: +input.value})
+  knobs[name] = x => { input.value = x; draw() }
+}
+for (const [letter, kind] of [['M', 'Man'], ['F', 'Woman']]) for (let n = 1; n <= 5; n++) {
+  const label = document.createElement('label'), input = document.createElement('input')
+  label.className = 'chip'
+  Object.assign(input, {type: 'radio', name: 'who', value: letter + n, onchange: () => change({voice: letter + n})})
+  label.append(input, `${kind} ${n}`)
+  $('voices').append(label)
+}
+knobs.voice = x => { $('voices').querySelector(`[value=${x}]`).checked = true }
+
+function showSettings({now, factory: start}) {
+  factory = start
+  for (const [name, value] of Object.entries(now)) knobs[name](value)
+  $('reset').disabled = Object.keys(now).every(name => now[name] == start[name])
+}
+
+async function loadSettings() {
+  const reply = await fetch('/settings')
+  if (!reply.ok) throw Error(`Error ${reply.status}. Check the terminal.`)
+  showSettings(await reply.json())
+}
+
+/** One at a time, so the last change is the one that stays. Only the last one is played. */
+function change(values) {
+  const mine = ++changes
+  saving = saving.then(async () => {
+    try {
+      const reply = await ask('/settings', values, 'PUT')
+      if (mine != changes) return
+      showSettings(await reply.json())
+      if (!$('live').checked || !$('text').value.trim()) return
+      speaking?.stop()
+      speak(false)
+    } catch (error) {
+      $('status').textContent = error.message
+      if (mine == changes) await loadSettings().catch(() => {})
+    }
+  })
+}
+
+$('edit').onclick = async () => {
+  const open = $('editor').hidden
+  if (open) try { await loadSettings() } catch (error) { $('status').textContent = error.message; return }
+  $('editor').hidden = !open; $('edit').ariaExpanded = open; $('edit').textContent = open ? 'Done' : 'Edit voice'
+}
+$('reset').onclick = () => change(factory)
+// Number ten has his own voice and speed. Only the loudness is for both.
+const drawFastOnly = () => {
+  for (const input of $('fastOnly').querySelectorAll('input')) input.disabled = $('ten').checked && !input.closest('.slider')?.textContent.startsWith('Loudness')
+}
+for (const input of document.getElementsByName('voice')) input.onchange = drawFastOnly
+drawFastOnly()
 
 // --- Speech to text ---
 // Word by word: each sentence is written as soon as it ends. While you talk, a fast model writes drafts in italics first.
@@ -139,9 +401,13 @@ $('seek').oninput = () => { player.currentTime = $('seek').value }
 const PAUSE = 0.65, LONGEST = 25, BEFORE = 0.4, DRAFT_EVERY = 1000, WORD_EVERY = 70
 let live = null, job = 0
 
-const wordByWord = () => $('mode').value == 'words'
-try { $('mode').value = localStorage.mode || 'words' } catch {}
-$('mode').onchange = () => { try { localStorage.mode = $('mode').value } catch {} }
+const wordByWord = () => $('mode').querySelector(':checked').value == 'words'
+try { if (localStorage.mode == 'whole') $('mode').querySelector('[value=whole]').checked = true } catch {}
+$('mode').onchange = () => { try { localStorage.mode = wordByWord() ? 'words' : 'whole' } catch {} }
+
+let levels = []  // How loud the microphone was, newest last.
+const drawMic = waveform($('mic'), {played: () => levels.length ? 1 : 0, moving: () => false,
+  heights: n => Array.from({length: n}, (_, i) => Math.min(1, Math.sqrt((levels[levels.length - n + i] ?? 0) * 2.2)))})
 
 function newLine(draft) {
   const line = document.createElement('span')
@@ -230,7 +496,12 @@ async function startRecording(words) {
       if (text) { line.className = ''; show(line, text, !words) } else line.remove()
     } catch (error) { $('heard').textContent = error.message }
   })
-  tap.port.onmessage = ({data}) => { everything.push(data); cut.push(data) }
+  levels = []
+  tap.port.onmessage = ({data}) => {
+    everything.push(data); cut.push(data)
+    levels.push(Math.sqrt(data.reduce((sum, x) => sum + x * x, 0) / data.length)); levels = levels.slice(-400)
+    drawMic()
+  }
   const drafts = words && setInterval(async () => {
     const now = cut.sentence
     if (drafting || !now || now.voiced < 0.4 || now.drafted == now.voiced) return
@@ -243,6 +514,7 @@ async function startRecording(words) {
   }, DRAFT_EVERY)
   return {stop() {
     clearInterval(drafts); close(); cut.finish()
+    levels = []; drawMic()
     $('heard').textContent = ''
     if (sentences > 1) hearAgain(wav(everything, rate), 'live.wav', job)
   }}

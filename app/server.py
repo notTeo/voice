@@ -1,9 +1,11 @@
 """Local voice API. Start it with start.command, then open http://127.0.0.1:8123
 
 POST /speak       {"text": "...", "voice": "fast", "again": false}  ->  WAV audio
+GET, PUT /settings  how the voice sounds: pauses, speed and the rest
 POST /transcribe  audio in the "file" field, optional "model" (large or turbo)  ->  {"text", "language", "segments"}
 """
 import asyncio
+import json
 import os
 import sys
 import tempfile
@@ -11,13 +13,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 import phone
 import stt
@@ -27,6 +29,7 @@ HERE = Path(__file__).resolve().parent
 HOST, PORT = "127.0.0.1", 8123  # Only this Mac. Other devices come in through phone.py, with a password.
 PHONE = "--phone" in sys.argv[1:]
 MAX_UPLOAD = 200 * 1024 * 1024
+SETTINGS = HERE.parent / "settings.json"  # Written by the "Edit voice" panel. Delete it to go back to the values in tts.py.
 IDLE = 5 * 60  # Seconds without use before a model leaves the memory.
 
 # Both models stay on one thread: they misbehave when requests jump between threads.
@@ -55,6 +58,7 @@ async def housekeeping():
 
 @asynccontextmanager
 async def lifespan(app):
+    load_settings()
     task = asyncio.create_task(housekeeping())
     print(f"Ready: http://{HOST}:{PORT}", flush=True)
     yield
@@ -81,6 +85,38 @@ class SpeakRequest(BaseModel):
     again: bool = False  # Ignore the saved audio and make a new take.
 
 
+Pause = Annotated[float, Field(ge=0, le=3)]
+Speed = Annotated[float, Field(ge=0.7, le=2)]
+
+
+class Settings(BaseModel):
+    """The names are those of tts.TUNABLE. Whatever is left out stays as it is."""
+    model_config = ConfigDict(extra="forbid")
+    voice: Literal["M1", "M2", "M3", "M4", "M5", "F1", "F2", "F3", "F4", "F5"] = None
+    greek_speed: Speed = None
+    english_speed: Speed = None
+    loudness: Annotated[float, Field(ge=-30, le=-8)] = None
+    lift: Annotated[float, Field(ge=0, le=10)] = None
+    comma: Pause = None
+    stop: Pause = None
+    dots: Pause = None
+    colon: Pause = None
+    question: Pause = None
+    exclamation: Pause = None
+    line: Pause = None
+
+
+FACTORY = tts.tuned()
+
+
+def load_settings():
+    if SETTINGS.exists():
+        try:
+            tts.tune(Settings.model_validate_json(SETTINGS.read_bytes()).model_dump(exclude_unset=True))
+        except ValueError as error:
+            print(f"settings.json has a mistake, so it was left out: {error}", flush=True)
+
+
 class ListenRequest(BaseModel):
     drafts: bool = True  # Also load the fast model that writes the live drafts.
 
@@ -88,11 +124,6 @@ class ListenRequest(BaseModel):
 @app.get("/")
 def page():
     return FileResponse(HERE / "page.html")
-
-
-@app.get("/lobster.ttf", include_in_schema=False)
-def font():
-    return FileResponse(HERE / "lobster.ttf", media_type="font/ttf")
 
 
 def prepare(text):
@@ -126,6 +157,23 @@ async def speak(request: SpeakRequest):
         "X-Seconds": f"{time.time() - started:.1f}",
         "X-Unknown-Words": ",".join(unknown)[:2000],
     })
+
+
+@app.get("/settings")
+def settings():
+    return {"now": tts.tuned(), "factory": FACTORY}
+
+
+@app.put("/settings")
+async def change_settings(request: Settings):
+    """Changes the voice for everyone who uses the server, and remembers it."""
+    # On the worker, so a sentence is never made with half of the old settings and half of the new.
+    await on_worker(tts.tune, request.model_dump(exclude_unset=True))
+    changed = {name: value for name, value in tts.tuned().items() if value != FACTORY[name]}
+    unfinished = SETTINGS.with_suffix(".part")
+    unfinished.write_text(json.dumps(changed, indent=2) + "\n", encoding="utf-8")
+    unfinished.replace(SETTINGS)
+    return settings()
 
 
 @app.post("/listen")

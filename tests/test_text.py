@@ -5,6 +5,7 @@ env/bin/python -m unittest discover tests
 import io
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -13,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
 import numpy as np  # noqa: E402
 import soundfile as sf  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
 
 import english  # noqa: E402
 import server  # noqa: E402
@@ -162,7 +164,7 @@ class Pauses(unittest.TestCase):
 
     def test_full_stop_then_question_then_new_line(self):
         stop = self.first("Ήρθα. Πάμε.")
-        self.assertEqual(self.first("Ήρθα… Πάμε."), stop)
+        self.assertLess(self.first("Ήρθα… Πάμε."), stop)
         for text in ("Ήρθες; Πάμε.", "Ήρθα! Πάμε."):
             with self.subTest(text):
                 self.assertLess(stop, self.first(text))
@@ -180,15 +182,41 @@ class Pauses(unittest.TestCase):
         self.assertEqual(self.gaps("Ένα. Δύο.\nΤρία. Τέσσερα.\n"),
                          [self.first("Ήρθα. Πάμε."), self.first("Ήρθα.\nΠάμε."), *self.gaps("Ένα. Δύο.")])
 
-    def test_long_sentence_cut_at_a_comma_keeps_its_short_pause(self):
+    def test_long_sentence_cut_at_a_comma_pauses_like_a_full_stop(self):
         gaps = self.gaps("λέξη, " * 60 + "τέλος\nΠάμε.")
-        self.assertLess(gaps[0], self.first("Ήρθα. Πάμε."))
+        self.assertEqual(gaps[0], self.first("Ήρθα. Πάμε."))
         self.assertEqual(gaps[-2], self.first("Ήρθα.\nΠάμε."))
+
+    def test_comma_pauses_like_a_full_stop(self):
+        said = []
+        with mock.patch.object(tts, "say", lambda sentence, part, *_: said.append(part) or (np.full(1000, 0.1, np.float32), 1000)):
+            audio, rate = tts.make("Ήρθα, είδα, νίκησα.", "ten")
+        self.assertEqual(said, ["Ήρθα,", "είδα,", "νίκησα."])
+        silent = np.flatnonzero(np.diff(np.concatenate([[0], audio == 0, [0]])))
+        self.assertEqual([int(n) for n in silent[1::2] - silent[::2]], [int(rate * self.first("Ήρθα. Πάμε."))] * 2)
+
+    def test_colon_is_a_pause_too(self):
+        self.assertEqual(tts.parts_of("Άκου: φεύγω."), ["Άκου:", "φεύγω."])
+
+    def test_marks_that_are_not_pauses(self):
+        for text in ("It costs 1,000 euros at 15:30.", "Ναι,", "Πάμε."):
+            with self.subTest(text):
+                self.assertEqual(tts.parts_of(text), [text])
+
+    def test_every_mark_has_its_own_pause(self):
+        marks = {"comma": "α,", "stop": "α.", "dots": "α…", "colon": "α:", "question": "α?", "exclamation": "«α!»",
+                 "line": tts.LineEnd("α.")}
+        self.addCleanup(tts.tune, tts.tuned())
+        tts.tune({name: 1 + i / 10 for i, name in enumerate(marks)})
+        for i, (name, text) in enumerate(marks.items()):
+            with self.subTest(name):
+                self.assertAlmostEqual(tts.gap_after(text), 1 + i / 10 - 2 * tts.MARGIN)
+        self.assertEqual(tts.gap_after("α..."), tts.gap_after("α…"))
 
     def test_new_line_stays_out_of_the_text_and_the_cache(self):
         line, same = read("Ήρθες;\nΠάμε.")[0], read("Ήρθες; Πάμε.")[0]
         self.assertEqual(line, "Ήρθες?")
-        self.assertEqual(tts.cache_path(line, "fast"), tts.cache_path(same, "fast"))
+        self.assertEqual(tts.cache_path(line, line, "fast"), tts.cache_path(same, same, "fast"))
         self.assertTrue(tts.should_rise(line))
 
     def test_whole_text_and_one_by_one_pause_the_same(self):
@@ -204,18 +232,55 @@ class Pauses(unittest.TestCase):
                          [int(rate * s["gap"]) for s in one_by_one[:-1]])
 
 
-class Speed(unittest.TestCase):
+class Changes(unittest.TestCase):
+    """The settings of the "Edit voice" panel."""
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(tts.tune, tts.tuned())
+        self.rate = 44100
+        tone = 0.1 * np.sin(2 * np.pi * 120 * np.arange(2 * self.rate) / self.rate)
+        self.engine = mock.MagicMock(sample_rate=self.rate)
+        self.engine.synthesize.return_value = (tone, None)
+        for patch in (mock.patch.dict(tts.engines, {"fast": self.engine}), mock.patch.object(tts, "CACHE", Path(folder.name)),
+                      mock.patch.object(server, "SETTINGS", Path(folder.name) / "settings.json")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.client = TestClient(server.app, base_url="http://127.0.0.1", client=("127.0.0.1", 5000))
+
     def test_model_never_hurries_but_the_audio_does(self):
         """Above CLEAR_SPEED the model swallows the ends of words, so the rest of the speed is added afterwards."""
-        rate = 44100
-        tone = 0.1 * np.sin(2 * np.pi * 120 * np.arange(2 * rate) / rate)
-        engine = mock.MagicMock(sample_rate=rate)
-        engine.synthesize.return_value = (tone, None)
-        with mock.patch.dict(tts.engines, {"fast": engine}), mock.patch.object(tts, "GREEK_SPEED", 1.5):
-            audio, _ = tts.say_fast("Πάμε παρακάτω.")
-        asked = engine.synthesize.call_args.kwargs["speed"]
+        tts.tune({"greek_speed": 1.5})
+        audio, _ = tts.make("Πάμε παρακάτω.", "fast")
+        asked = self.engine.synthesize.call_args.kwargs["speed"]
         self.assertLessEqual(asked, 1.2)
-        self.assertAlmostEqual(len(audio) / rate, 2 * asked / 1.5, delta=0.05)
+        self.assertAlmostEqual(len(audio) / self.rate, 2 * asked / 1.5, delta=0.05)
+
+    def test_new_pause_keeps_the_same_take(self):
+        before, _ = tts.make("Ήρθα, πάμε.", "fast")
+        tts.tune({"comma": tts.COMMA_PAUSE + 1, "lift": 1.0, "loudness": -20.0})
+        after, _ = tts.make("Ήρθα, πάμε.", "fast")
+        self.assertAlmostEqual(len(after) - len(before), self.rate, delta=2)
+        self.assertEqual(self.engine.synthesize.call_count, 2)
+
+    def test_only_what_was_sent_changes_and_it_is_remembered(self):
+        reply = self.client.put("/settings", json={"comma": 0.9, "voice": "F2"}).json()
+        self.assertEqual(reply["now"], {**server.FACTORY, "comma": 0.9, "voice": "F2"})
+        tts.tune(server.FACTORY)
+        server.load_settings()
+        self.assertEqual(self.client.get("/settings").json(), reply)
+
+    def test_impossible_settings_are_refused(self):
+        for wrong in ({"comma": -1}, {"voice": "M9"}, {"greek_speed": 9}, {"pause": 1}, {"stop": None}):
+            with self.subTest(wrong):
+                self.assertEqual(self.client.put("/settings", json=wrong).status_code, 422)
+        self.assertEqual(tts.tuned(), server.FACTORY)
+
+    def test_broken_file_does_not_stop_the_server(self):
+        server.SETTINGS.write_text("{oops")
+        with mock.patch("builtins.print"):
+            server.load_settings()
+        self.assertEqual(tts.tuned(), server.FACTORY)
 
 
 class Words(unittest.TestCase):
